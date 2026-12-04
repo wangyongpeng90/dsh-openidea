@@ -1,0 +1,37 @@
+{
+  "name": "dsh-openidea",
+  "version": "0.1.0",
+  "description": "OpenIDEA integration for DeepSeek Harness",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.28.5",
+  "workspaces": [
+    "bridge",
+    "dsh-plugin"
+  ],
+  "scripts": {
+    "setup": "node scripts/setup.js",
+    "upgrade": "node scripts/upgrade.js",
+    "apply-patches": "node scripts/apply-patches.js",
+    "build": "npm run build:bridge && npm run build:dsh-plugin",
+    "build:bridge": "cd bridge && pnpm run build",
+    "build:dsh-plugin": "cd dsh-plugin && pnpm run build",
+    "dev": "concurrently "cd bridge && pnpm run dev" "cd dsh-plugin && pnpm run dev"",
+    "clean": "rimraf node_modules bridge/node_modules dsh-plugin/node_modules"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "concurrently": "^8.0.0",
+    "rimraf": "^5.0.0",
+    "typescript": "^5.0.0"
+  },
+  "keywords": [
+    "dsh",
+    "openidea",
+    "ide",
+    "deepseek",
+    "plugin"
+  ],
+  "author": "wangyongpeng90",
+  "license": "MIT"
+}

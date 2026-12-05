@@ -1,11 +1,15 @@
 # 依赖
 node_modules/
-dist/
-lib/
+**/node_modules/
 
 # 构建产物
+dist/
+lib/
 *.tsbuildinfo
+
+# 日志
 *.log
+logs/
 
 # 环境变量
 .env
@@ -16,15 +20,29 @@ lib/
 .idea/
 *.swp
 *.swo
-
-# 操作系统
 .DS_Store
 Thumbs.db
 
 # 临时文件
 tmp/
 temp/
-
-# 补丁应用后的备份
 *.orig
 *.rej
+
+# Bridge 运行时文件
+bridge/.bridge.pid
+bridge/*.log
+bridge/node_modules/
+bridge/dist/
+
+# dsh-plugin 运行时文件
+dsh-plugin/node_modules/
+dsh-plugin/dist/
+
+# pnpm 锁文件（保留这个，通常要提交）
+# pnpm-lock.yaml
+
+# openidea submodule 内的构建产物（不追踪）
+openidea/node_modules/
+openidea/target/
+openidea/dist/

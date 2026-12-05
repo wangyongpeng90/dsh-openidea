@@ -1,49 +1,55 @@
-# 依赖
-node_modules/
-**/node_modules/
+C:\d\SourceCode\2027\dsh-openidea/.gitignore 读完了，总共 50 行
 
-# 构建产物
-dist/
-lib/
-*.tsbuildinfo
+1: # 依赖
+2: node_modules/
+3: **/node_modules/
+4: 
+5: # 构建产物
+6: dist/
+7: lib/
+8: *.tsbuildinfo
+9: 
+10: # 日志
+11: *.log
+12: logs/
+13: 
+14: # 环境变量
+15: .env
+16: .env.local
+17: 
+18: # IDE
+19: .vscode/
+20: .idea/
+21: *.swp
+22: *.swo
+23: .DS_Store
+24: Thumbs.db
+25: 
+26: # 临时文件
+27: tmp/
+28: temp/
+29: *.orig
+30: *.rej
+31: 
+32: # Bridge 运行时文件
+33: bridge/.bridge.pid
+34: bridge/*.log
+35: bridge/dist/
+36: 
+37: # dsh-plugin 运行时文件
+38: dsh-plugin/dist/
+39: 
+40: # dsh-plugin 构建/测试临时文件
+41: dsh-plugin/test-manager.ts
+42: dsh-plugin/test-client.ts
+43: dsh-plugin/test-manager.mjs
+44: dsh-plugin/*.backup
+45: 
+46: # openidea submodule 内的构建产物（不追踪）
+47: openidea/node_modules/
+48: openidea/target/
+49: openidea/dist/
+50: 
 
-# 日志
-*.log
-logs/
-
-# 环境变量
-.env
-.env.local
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-.DS_Store
-Thumbs.db
-
-# 临时文件
-tmp/
-temp/
-*.orig
-*.rej
-
-# Bridge 运行时文件
-bridge/.bridge.pid
-bridge/*.log
-bridge/dist/
-
-# dsh-plugin 运行时文件
-dsh-plugin/dist/
-
-# dsh-plugin 构建/测试临时文件
-dsh-plugin/test-manager.ts
-dsh-plugin/test-client.ts
-dsh-plugin/test-manager.mjs
-dsh-plugin/*.backup
-
-# openidea submodule 内的构建产物（不追踪）
-openidea/node_modules/
-openidea/target/
-openidea/dist/
+(全文结束，总共 50 行)
+dsh-plugin/test-launcher.ts

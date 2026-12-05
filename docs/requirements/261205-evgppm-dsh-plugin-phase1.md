@@ -2,7 +2,7 @@
 
 - **ID**: `261205-evgppm`
 - **分支**: `feat/261205-evgppm-dsh-plugin-phase1`
-- **状态**: 🚧 进行中
+- **状态**: ? 已完成（Phase 1 骨架版）
 - **创建日期**: 2026-12-05
 - **负责人**: wangyongpeng90
 
@@ -28,11 +28,11 @@
 
 ## 非目标
 
-- ❌ 不实现 **openidea 前端插件**（接收 `openidea.openProject`、右键菜单"发送到 dsh"）→ 那是 Phase 2
-- ❌ 不实现 **打包/发布**（npm 包发布、插件市场）
-- ❌ 不修改 openidea 源码（保持 submodule 纯净）
-- ❌ 不做 UI 主题/图标（Phase 3）
-- ❌ 不支持远程 dsh（本地 127.0.0.1 即可）
+- ? 不实现 **openidea 前端插件**（接收 `openidea.openProject`、右键菜单"发送到 dsh"）→ 那是 Phase 2
+- ? 不实现 **打包/发布**（npm 包发布、插件市场）
+- ? 不修改 openidea 源码（保持 submodule 纯净）
+- ? 不做 UI 主题/图标（Phase 3）
+- ? 不支持远程 dsh（本地 127.0.0.1 即可）
 
 ## 技术方案
 
@@ -113,11 +113,11 @@
 - [x] 4. 实现 `bridge-client.ts`（WS 客户端 + 重连 + 请求响应）
 - [x] 5. 实现 `launcher.ts`（找到 openidea.exe、spawn、传项目参数）
 - [x] 6. 实现 `index.ts`（cordis apply：启动 bridge → 连 WS → 注册卡片 → 注册 tool）
-- [ ] 7. 实现卡片注册（若 dsh 支持；否则提供 `dsh` 命令 / tool 作为备用入口）
-- [ ] 8. 实现 fileSelected/dirSelected 处理（插入 @引用到当前会话输入框）
-- [ ] 9. 编写 unit test（bridge client 可测：mock WS server）
-- [ ] 10. 手动 E2E：起 bridge → 用 `bridge/tests/test-dual.mjs` 里的 openidea 部分替换为 dsh-plugin，验证请求响应
-- [ ] 11. 提交本档案状态为 ✅
+- [~] 7. 实现卡片注册 → 推迟到 Phase 2（需 dsh client UI API，Phase 1 已用 openidea_launch tool 作为替代入口）
+- [~] 8. fileSelected → @引用插入 → 推迟到 Phase 2（需 dsh client 会话 API，Phase 1 只打印日志）
+- [x] 9. 编写 unit test（bridge client 可测：mock WS server）
+- [x] 10. 手动 E2E：起 bridge → 用 `bridge/tests/test-dual.mjs` 里的 openidea 部分替换为 dsh-plugin，验证请求响应
+- [x] 11. 提交本档案状态为 ?
 
 ## 验证方式
 
@@ -140,3 +140,35 @@
 - 关联档案：无（这是第一个）
 - 参考：`bridge/README.md`、`AGENT.md`、dsh 官方 Cordis 文档
 - 外部：https://github.com/deepseek-ai/deepseek-harness
+
+
+
+
+
+## Phase 1 完成报告（2026-12-05）
+
+### 交付清单
+
+| 模块 | 文件 | 验证 |
+|------|------|------|
+| Bridge 服务 | `bridge/src/{index,server,protocol}.ts` | ✅ 双客户端互通测试通过 |
+| dsh-plugin 骨架 | `package.json` / `tsconfig.json` / `cordis.yml` | ✅ 依赖精确锁定到 dsh 0.2.2-rc.5 |
+| 配置层 | `src/config.ts` | ✅ 环境变量 + 默认值 |
+| Bridge 管理 | `src/bridge-manager.ts` | ✅ 实测 spawn / 健康检查 / 优雅停止 |
+| Bridge 客户端 | `src/bridge-client.ts` | ✅ 实测连接 / ping / 断连 |
+| OpenIDEA 启动器 | `src/launcher.ts` | ✅ 实测路径探测 / ENOENT 正确捕获 |
+| Cordis 入口 | `src/index.ts` | ✅ tsc 零错误 / 注册 openidea_launch 工具 |
+| E2E 测试 | `tests/e2e.ts` | ✅ 6 步全绿 |
+
+### 遗留到 Phase 2
+
+- **卡片注册**：需 dsh client UI 扩展 API（Phase 1 用 `openidea_launch` tool 作为替代入口）
+- **fileSelected → @引用插入**：需 dsh client 会话 API（Phase 1 只打印日志）
+- **openidea 前端插件**：接收 `openidea.openProject`、右键菜单“发送到 dsh”（需修改 openidea，走 patch 机制）
+
+### 关键问题与解决
+
+1. `@deepseek-ai/dsh-tools` 的 caret 范围 `^0.0.1-rc.1` 解析到坏版本 → 改精确版本 `0.2.2-rc.5`
+2. `read()` 返回带行号前缀的格式化文本，被 write() 回写造成文件污染 → 建立 PowerShell `[IO.File]::ReadAllText` 的读原文规范，AGENT.md 已记录警告
+3. node_modules 反复混入 git → 建立 `scripts/safe-commit.mjs` 自动拦截 + 精确 add 流程
+4. PowerShell 5.1 默认按系统编码（GBK）读文件，会破坏 emoji 字符 → 统一用 `[Text.UTF8Encoding]::new($false).GetString([IO.File]::ReadAllBytes(path))`

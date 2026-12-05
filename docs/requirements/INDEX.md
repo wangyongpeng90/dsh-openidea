@@ -5,4 +5,4 @@
 
 | ID | 标题 | 状态 | 分支 | 创建日期 |
 |----|------|------|------|---------|
-| [261205-evgppm](./261205-evgppm-dsh-plugin-phase1.md) | dsh-plugin Phase 1: OpenIDEA launcher + WebSocket bridge client | 🚧 进行中 | `feat/261205-evgppm-dsh-plugin-phase1` | 2026-12-05 |
+| [261205-evgppm](./261205-evgppm-dsh-plugin-phase1.md) | dsh-plugin Phase 1: OpenIDEA launcher + WebSocket bridge client | ? 已完成（Phase 1 骨架版） | `feat/261205-evgppm-dsh-plugin-phase1` | 2026-12-05 |

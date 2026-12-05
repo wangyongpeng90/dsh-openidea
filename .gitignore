@@ -32,15 +32,15 @@ temp/
 # Bridge 运行时文件
 bridge/.bridge.pid
 bridge/*.log
-bridge/node_modules/
 bridge/dist/
 
 # dsh-plugin 运行时文件
-dsh-plugin/node_modules/
 dsh-plugin/dist/
 
-# pnpm 锁文件（保留这个，通常要提交）
-# pnpm-lock.yaml
+# dsh-plugin 构建/测试临时文件
+dsh-plugin/test-manager.ts
+dsh-plugin/test-manager.mjs
+dsh-plugin/*.backup
 
 # openidea submodule 内的构建产物（不追踪）
 openidea/node_modules/

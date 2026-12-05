@@ -1,0 +1,13 @@
+# OpenIDEA plugin for DeepSeek Harness
+# 
+# In your dsh profile (e.g., ~/.dsh/profiles/web/cordis.patch.yml), add:
+#   - insert:
+#       - id: openidea
+#         name: 'file:///C:/d/SourceCode/2027/dsh-openidea/dsh-plugin/src/index.ts'
+#
+# Or in npm package mode:
+#   - insert:
+#       - id: openidea
+#         name: '@dsh-openidea/plugin'
+
+# This file is the manifest. The actual plugin code is in src/index.ts

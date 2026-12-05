@@ -46,3 +46,10 @@ dsh-plugin/dist/
 openidea/node_modules/
 openidea/target/
 openidea/dist/
+
+
+# dsh-plugin test scripts
+dsh-plugin/test-manager.ts
+dsh-plugin/test-client.ts
+dsh-plugin/test-launcher.ts
+dsh-plugin/*.backup

@@ -192,3 +192,28 @@ git add . && git commit -m "chore: upgrade openidea to <new-tag>"
 - 有疑问先问，别猜
 - 相关文档：`docs/architecture.md`、`docs/requirements/INDEX.md`、`bridge/README.md`
 - 上游参考：https://github.com/l0ng-ai/openidea  /  https://github.com/deepseek-ai/deepseek-harness
+
+
+## 安全提交流程（重要）
+
+永远不要用 git add -A，因为 node_modules 里 pnpm 的 symlink 可能骗过 .gitignore。
+
+正确做法：
+
+    # 1. 精确列出要提交的文件
+    git add file1 file2 dir1/
+
+    # 2. 用安全提交脚本（自动检查）
+    node scripts/safe-commit.mjs feat:描述
+
+    # 3. 手动检查
+    git diff --cached --name-only | findstr node_modules
+    # 如果输出内容 → git reset 后重新精确 add
+
+### read() + write() 反模式警告
+
+read() 返回带行号前缀的 UI 文本，不是文件原文。
+
+绝不能把 read() 结果直接传给 write()，否则会把行号前缀写回文件造成污染。
+
+正确做法：用 pwsh 读原文 [IO.File]::ReadAllText(path)。

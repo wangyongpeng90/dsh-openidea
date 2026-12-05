@@ -1,0 +1,4 @@
+[submodule "openidea"]
+	path = openidea
+	url = https://github.com/l0ng-ai/openidea.git
+	branch = main

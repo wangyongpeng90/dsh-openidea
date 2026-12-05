@@ -1,52 +1,66 @@
-# @dsh-openidea/plugin
+# dsh-openidea
 
 OpenIDEA 与 DeepSeek Harness 的集成插件。让用户在 dsh 会话中通过 tool 一键在 OpenIDEA 打开当前项目，并建立双向通信。
 
 ## 状态
 
-🚧 **Phase 1 骨架版** — 核心桥接和启动器已就绪，UI 集成（卡片、@引用）推迟到 Phase 2。
+?? **Phase 1 骨架版** — 核心桥接和启动器已就绪，UI 集成（卡片、@引用）推迟到 Phase 2。
 
 ## 功能（Phase 1）
 
-- ✅ 自动启动 bridge server：dsh 启动时自动 spawn WebSocket bridge（若未运行）
-- ✅ WebSocket 客户端：以 role=dsh 连接 bridge，支持断线重连
-- ✅ openidea_launch 工具：agent 可调用此工具在 OpenIDEA 中打开项目目录
-- ✅ 事件订阅：收到 openidea 推送的 dsh.fileSelected / dsh.dirSelected 事件（Phase 1 仅记录日志）
+- ? 自动启动 bridge server：dsh 启动时自动 spawn WebSocket bridge（若未运行）
+- ? WebSocket 客户端：以 role=dsh 连接 bridge，支持断线重连
+- ? openidea_launch 工具：agent 可调用此工具在 OpenIDEA 中打开项目目录
+- ? 事件订阅：收到 openidea 推送的 dsh.fileSelected / dsh.dirSelected 事件（Phase 1 仅记录日志）
 
 ## 安装
 
-### 1. 构建
+### 方式 A：DSH 界面安装（推荐）
 
-    cd dsh-plugin
-    pnpm build
+1. 打开 DSH → 插件 → 添加插件
+2. 输入框填：
+   ```
+   dsh-openidea
+   ```
+3. 点击"安装"
+4. 重启 DSH
 
-### 2. 在 dsh 中加载
+### 方式 B：命令行安装
 
-在你 dsh profile 的 patch 文件（如 ~/.dsh/profiles/web/cordis.patch.yml）里添加：
+在 DSH profile 目录下执行：
 
-    - insert:
-        - id: openidea
-          name: '<本仓库绝对路径>/dsh-plugin/dist/index.js'
+```cmd
+cd %USERPROFILE%\.dsh\profiles\desktop
+pnpm add dsh-openidea
+```
 
-或用命令行临时覆盖：
+然后在 `cordis.patch.yml` 末尾追加：
 
-    dsh web --patch ./dsh-plugin/cordis.patch.yml
+```yaml
+- insert:
+    - id: openidea
+      name: dsh-openidea
+```
 
-### 3. 准备 OpenIDEA 可执行文件
+### 3. 准备 OpenIDEA 可执行文件（重要）
 
 插件会尝试自动探测：
 
-- openidea/src-tauri/target/release/openidea.exe（推荐）
-- openidea/src-tauri/target/debug/openidea.exe
+- `openidea/src-tauri/target/release/openidea.exe`（推荐，需先编译）
+- `openidea/src-tauri/target/debug/openidea.exe`
 
 手动编译：
 
-    cd openidea/src-tauri
-    cargo build --release
+```bash
+cd openidea/src-tauri
+cargo build --release
+```
 
 或设置环境变量：
 
-    set DSH_OPENIDEA_EXE=C:\path\to\openidea.exe
+```cmd
+set DSH_OPENIDEA_EXE=C:\path\to\openidea.exe
+```
 
 ## 配置
 
@@ -90,3 +104,4 @@ agent 会调用 openidea_launch 工具，启动 OpenIDEA 并加载指定目录�
 ## 许可
 
 MIT
+

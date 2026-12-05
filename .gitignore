@@ -53,3 +53,12 @@ dsh-plugin/test-manager.ts
 dsh-plugin/test-client.ts
 dsh-plugin/test-launcher.ts
 dsh-plugin/*.backup
+
+# OpenIDEA 预编译产物（体积大，不入库）
+openidea-bin/
+
+# 编译工具链临时目录
+_rust-setup/
+
+# 备份目录
+_backup_*/

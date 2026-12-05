@@ -4,26 +4,58 @@
  * 职责：
  * 1. 启动 bridge server（若未运行）
  * 2. 以 role=dsh 连接 bridge
- * 3. 注册 openidea.launch 工具（带项目路径启动 openidea）
- * 4. 订阅 dsh.fileSelected / dsh.dirSelected 事件（Phase 1 只打印日志）
+ * 3. 注册 host 路由 POST /openidea/open —— client 请求启动 OpenIDEA
+ * 4. 订阅 dsh.fileSelected / dsh.dirSelected 事件
  * 
- * 清理：
- * - 所有资源通过 ctx.effect() 注册，插件卸载时自动释放
+ * 清理：所有资源通过 ctx.effect() 注册，插件卸载时自动释放
  */
 
 import type { Context } from '@deepseek-ai/cordis';
-import { defineTool } from '@deepseek-ai/dsh-tools';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isAbsolute } from 'node:path';
 
 import { getConfig } from './config.js';
 import { BridgeManager } from './bridge-manager.js';
 import { BridgeClient } from './bridge-client.js';
 import { OpenideaLauncher } from './launcher.js';
 
-/** 插件名（cordis 用于识别） */
+/** 插件名 */
 export const name = 'openidea';
 
-/** 声明依赖：需要 tools 服务 */
-export const inject = ['tools'];
+/** 声明依赖 */
+export const inject = ['webServer'];
+
+/** 路由路径 */
+const OPEN_PATH = '/openidea/open';
+
+/** 请求体大小上限 */
+const MAX_BODY_BYTES = 16 * 1024;
+
+/** 读取 body（带上限） */
+async function readBoundedBody(req: IncomingMessage): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        resolve(null);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+/** JSON 响应 */
+function sendJson(res: ServerResponse, status: number, payload: unknown): void {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('cache-control', 'no-store');
+  res.end(JSON.stringify(payload));
+}
 
 /** 插件入口 */
 export function apply(ctx: Context): void {
@@ -33,13 +65,10 @@ export function apply(ctx: Context): void {
   logger.info('OpenIDEA plugin loading... config: %o', {
     bridgePort: config.bridgePort,
     autoStartBridge: config.autoStartBridge,
-    autoOpenProject: config.autoOpenProject,
     openideaExe: config.openideaExe,
   });
 
-  // ================================================
-  // 1. Bridge 管理 + 客户端
-  // ================================================
+  // ---- 1. Bridge 管理 + 客户端 ----
   const bridgeManager = new BridgeManager({
     autoStart: config.autoStartBridge,
     port: config.bridgePort,
@@ -50,7 +79,6 @@ export function apply(ctx: Context): void {
     role: 'dsh',
   });
 
-  // 异步启动 bridge + 连接（不阻塞插件加载）
   void (async () => {
     try {
       if (config.autoStartBridge) {
@@ -62,13 +90,10 @@ export function apply(ctx: Context): void {
     }
   })();
 
-  // 监听 bridge 事件
   bridgeClient.on('connected', () => logger.info('Bridge connected'));
   bridgeClient.on('disconnected', () => logger.warn('Bridge disconnected'));
   bridgeClient.on('error', (e: Error) => logger.error('Bridge error: %s', e.message));
 
-  // Phase 1：fileSelected / dirSelected 事件只打印日志
-  // Phase 2：接 dsh client API 把 @引用 插入会话输入框
   bridgeClient.on('event:dsh.fileSelected', (params) => {
     logger.info('[Phase 1] file selected in openidea: %o', params);
   });
@@ -76,87 +101,74 @@ export function apply(ctx: Context): void {
     logger.info('[Phase 1] dir selected in openidea: %o', params);
   });
 
-  // ================================================
-  // 2. OpenIDEA 启动器
-  // ================================================
+  // ---- 2. OpenIDEA 启动器 ----
   const launcher = new OpenideaLauncher({
     explicitPath: config.openideaExe !== 'openidea' ? config.openideaExe : undefined,
   });
 
-  // ================================================
-  // 3. 注册 openidea.launch 工具
-  // ================================================
-  ctx.tools.register(
-    defineTool({
-      name: 'openidea_launch',
-      description:
-        '在 OpenIDEA（基于 IntelliJ 的开源 IDE）中打开指定项目目录。' +
-        '若 OpenIDEA 未在运行则启动它，若已运行则会打开新项目窗口。' +
-        '典型用法：当用户说"用 openidea 打开这个项目"或"在 IDE 中打开当前目录"时调用。',
-      parameters: {
-        projectPath: {
-          type: 'string',
-          required: true,
-          description: '要打开的项目目录绝对路径',
-        },
-      },
-      output: {
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            ok: { type: 'boolean' },
-            pid: { type: 'number' },
-            exePath: { type: 'string' },
-            projectPath: { type: 'string' },
-            message: { type: 'string' },
-          },
-        },
-        render: (_args, value) => {
-          const v = value as { ok: boolean; pid?: number; exePath?: string; projectPath: string; message: string };
-          return [{ type: 'text', text: v.message }];
-        },
-      },
-      async execute(args) {
-        try {
-          // 先通知 bridge 那边的 openidea（Phase 2 会实装）
-          if (bridgeClient.isConnected()) {
-            try {
-              await bridgeClient.send('openidea.openProject', { path: args.projectPath }, 3000);
-            } catch {
-              // 忽略：Phase 2 才会真正接收
-            }
-          }
+  // ---- 3. Host 路由：POST /openidea/open ----
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: OPEN_PATH,
+    handler: async (req: IncomingMessage, res: ServerResponse) => {
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { error: 'method-not-allowed' });
+        return;
+      }
 
-          // 启动 openidea
-          const launched = await launcher.launch({
-            projectPath: args.projectPath,
-          });
+      // 检查 content-type
+      const contentType = (req.headers['content-type'] ?? '').toString().toLowerCase();
+      if (!contentType.startsWith('application/json')) {
+        sendJson(res, 415, { error: 'content-type must be application/json' });
+        return;
+      }
 
-          return {
-            ok: true,
-            pid: launched.pid,
-            exePath: launched.exePath,
-            projectPath: launched.projectPath,
-            message: `已启动 OpenIDEA，项目：${launched.projectPath}（pid=${launched.pid}）`,
-          };
-        } catch (e) {
-          const err = e as Error;
-          return {
-            ok: false,
-            projectPath: args.projectPath,
-            message: `启动 OpenIDEA 失败：${err.message}`,
-          };
-        }
-      },
-    }),
-  );
+      // 读 body
+      let text: string | null;
+      try {
+        text = await readBoundedBody(req);
+      } catch {
+        sendJson(res, 400, { error: 'body unreadable' });
+        return;
+      }
+      if (text === null) {
+        sendJson(res, 413, { error: 'body too large' });
+        return;
+      }
 
-  logger.info('OpenIDEA plugin ready. Tool openidea_launch registered.');
+      // 解析
+      let parsed: { path?: unknown };
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        sendJson(res, 400, { error: 'invalid JSON' });
+        return;
+      }
+      if (typeof parsed.path !== 'string' || !isAbsolute(parsed.path)) {
+        sendJson(res, 400, { error: 'path must be an absolute string' });
+        return;
+      }
 
-  // ================================================
-  // 4. 清理（插件卸载时）
-  // ================================================
+      // 启动 OpenIDEA
+      try {
+        const result = await launcher.launch({ projectPath: parsed.path });
+        logger.info('Launched OpenIDEA (pid=%d, path=%s)', result.pid, parsed.path);
+        sendJson(res, 200, {
+          ok: true,
+          pid: result.pid,
+          projectPath: result.projectPath,
+        });
+      } catch (e) {
+        const err = e as Error;
+        logger.error('Launch failed: %s', err.message);
+        sendJson(res, 500, { error: err.message });
+      }
+    },
+  }), 'openidea: POST /openidea/open');
+
+  logger.info('OpenIDEA plugin ready. Route %s registered.', OPEN_PATH);
+
+  // ---- 4. 清理 ----
   ctx.effect(() => {
     logger.info('OpenIDEA plugin disposing...');
     return () => {
@@ -167,3 +179,5 @@ export function apply(ctx: Context): void {
     };
   });
 }
+
+

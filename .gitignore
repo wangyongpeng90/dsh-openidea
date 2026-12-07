@@ -47,6 +47,14 @@ openidea/node_modules/
 openidea/target/
 openidea/dist/
 
+# [261207-6jwc4v] 我们同步进 submodule 的插件副本（源码在 openidea-plugin/，构建前由
+# scripts/sync-openidea-plugin.mjs 复制进来；不入库，保证 submodule 不因它变脏）
+openidea/plugins/dsh/
+
+# [261207-6jwc4v] OpenIDEA 插件的构建产物（由 scripts/build-openidea-plugin.mjs 生成）
+openidea-plugin/*/target/
+openidea-plugin/*/dist/
+
 
 # dsh-plugin test scripts
 dsh-plugin/test-manager.ts

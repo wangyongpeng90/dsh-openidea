@@ -165,6 +165,125 @@ window.__ModuleLoader__.load({
           console.error('[dsh-openidea] register tab body failed:', e);
         }
 
+        // === 3.5 引用投递：轮询 host 的待办，把 IDE 右键的路径插进输入框 ===
+        // [261207-6jwc4v] 链路：IDE 插件 -> bridge -> dsh 插件 host -> 这里 -> 输入框。
+        // 见 docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+        try {
+          const POLL_MS = 700;
+
+          /** 归一化路径，用于算相对路径与去重展示。 */
+          const normalize = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '');
+
+          /**
+           * 把绝对路径转成相对会话工作区的路径；不在工作区内则保留绝对路径。
+           * 与 dsh 原生 @ 的 fileAddressFor 规则一致。
+           */
+          const toReferencePath = (cwd, absPath) => {
+            const target = normalize(absPath);
+            const root = cwd ? normalize(cwd) : '';
+            if (!root) return absPath;
+            const lowerTarget = target.toLowerCase();
+            const lowerRoot = root.toLowerCase();
+            if (lowerTarget === lowerRoot) return '.';
+            if (lowerTarget.startsWith(lowerRoot + '/')) return target.slice(root.length + 1);
+            return target;
+          };
+
+          /** 显示名：路径的最后一段。 */
+          const baseName = (p) => {
+            const norm = normalize(p);
+            const i = norm.lastIndexOf('/');
+            return i < 0 ? norm : norm.slice(i + 1) || norm;
+          };
+
+          /** 当前屏幕会话的 id 与工作目录。 */
+          const currentSession = () => {
+            let sessionId;
+            try {
+              sessionId = ctx.sidebarRight.mounted.getSnapshot();
+            } catch (e) {
+              return undefined;
+            }
+            if (!sessionId) return undefined;
+            let cwd = '';
+            try {
+              const sessions = ctx.sessions.list.getSnapshot();
+              const row = sessions && sessions.byId ? sessions.byId[sessionId] : undefined;
+              cwd = (row && row.cwd) || '';
+            } catch (e) { /* 工作目录拿不到就按绝对路径处理 */ }
+            return { sessionId, cwd };
+          };
+
+          /**
+           * 插入一条引用。
+           *
+           * [261207-6jwc4v] 关键：dsh 的 insertReference 会做 revision CAS
+           * （facade.ts: `if (span.draftRev !== this.rev) return false`），
+           * 所以 span 必须来自 `actions.captureInsertion()` —— 它返回当前光标位置
+           * 与真实 draftRev。自己拼 { start:0, end:0, draftRev:0 } 会被静默拒绝。
+           *
+           * 另外 chip 后面自动补空格也由 dsh 负责（runtime.ts 的 tail 规则），
+           * 这里不需要手动加，否则会出双空格。
+           */
+          const insertReference = (target, entry) => {
+            const refPath = toReferencePath(target.cwd, entry.path);
+            const label = baseName(entry.path);
+            const actx = ctx.sessions.scope(target.sessionId);
+            if (!actx) return false;
+            // 每插一个都重新取 span：上一枚 chip 已经改变过草稿，旧 rev 会失效。
+            const input = ctx.inputTriggers.sessionOf(actx);
+            const span = input.captureInsertion();
+            try {
+              return actx.bail(actx, 'slash/input-insert-reference', {
+                reference: {
+                  source: 'reference',
+                  ref: refPath,
+                  label,
+                  appearance: entry.kind === 'directory' ? 'folder' : 'file',
+                  clipboardText: refPath,
+                },
+                span,
+              }) === true;
+            } catch (e) {
+              console.error('[dsh-openidea] insert reference failed:', e);
+              return false;
+            }
+          };
+
+          /** 取一次待办并插入。 */
+          const flushOnce = async () => {
+            const target = currentSession();
+            if (!target) return;
+            let payload;
+            try {
+              const response = await fetch('/openidea/cite/pending', { headers: { accept: 'application/json' } });
+              if (!response.ok) return;
+              payload = await response.json();
+            } catch (e) {
+              return; // host 还没准备好，下一轮再试
+            }
+            const requests = (payload && payload.requests) || [];
+            for (const request of requests) {
+              for (const entry of request.entries || []) {
+                insertReference(target, entry);
+              }
+            }
+          };
+
+          let timer = null;
+          const start = () => {
+            if (timer !== null) return;
+            timer = setInterval(() => { void flushOnce(); }, POLL_MS);
+          };
+          start();
+          ctx.effect(() => () => {
+            if (timer !== null) { clearInterval(timer); timer = null; }
+          });
+          console.log('[dsh-openidea] cite polling started');
+        } catch (e) {
+          console.error('[dsh-openidea] start cite polling failed:', e);
+        }
+
         // === 4. 会话行 "O" 按钮 ===
         try {
           ctx.slots.inject('sidebar.workspaces.session.row.action', () => ctx.slots.register({

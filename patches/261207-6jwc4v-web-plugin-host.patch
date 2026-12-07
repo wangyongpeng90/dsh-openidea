@@ -1,0 +1,53 @@
+# [261207-6jwc4v] 给 openidea-server --web 补上 PluginHost
+#
+# 用途：桌面版（src-tauri）会在启动时构造 PluginHost 并接到 Host 上，
+# 而 openidea-server --web 这条路径上完全没有这一步，导致 WASM 插件在 web 模式下
+# 根本不加载、[[contributes.menus]] 等扩展点全部失效。
+#
+# 这个补丁只做接线：同一个插件目录（data/plugins）、与桌面版一致的语言/运行/市场挂载，
+# 不改任何业务逻辑。改动范围仅 crates/ide-host/src/web_server/mod.rs 的 start()。
+#
+# 需求档案：docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+# 应用方式：node scripts/apply-patches.mjs（或在 openidea/ 下 git apply）
+﻿diff --git a/crates/ide-host/src/web_server/mod.rs b/crates/ide-host/src/web_server/mod.rs
+index 23bfbfd..f65f56b 100644
+--- a/crates/ide-host/src/web_server/mod.rs
++++ b/crates/ide-host/src/web_server/mod.rs
+@@ -245,6 +245,8 @@ pub async fn start(config: WebServerConfig, base: PathBuf) -> IdeResult<RunningW
+ 
+     let hub = Arc::new(WebEventHub::default());
+     let sink_hub = hub.clone();
++    // [261207-6jwc4v] 留一份给插件宿主接线用：HostConfig 会拿走 languages。
++    let plugin_language_registry = languages.clone();
+     let host = Arc::new(Host::new(HostConfig {
+         config_dir: config_dir.clone(),
+         local_data_dir: data_dir.clone(),
+@@ -274,6 +276,28 @@ pub async fn start(config: WebServerConfig, base: PathBuf) -> IdeResult<RunningW
+         tracing::warn!("cannot trust {}: {e}", root.display());
+     }
+ 
++    // [261207-6jwc4v] Web 模式原本不加载插件：桌面版在 src-tauri 里构造 PluginHost，
++    // 而 openidea-server --web 这条路径上没有对应代码，[[contributes.menus]] 等扩展点因此不生效。
++    // 这里补上与桌面版一致的构造（同一插件目录、同一套语言/运行/市场接线），
++    // 让 web 模式也能加载 WASM 插件 —— dsh 集成的「右键引用到 dsh」就装在这层插件里。
++    // 详见 docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
++    let plugin_host = Arc::new(crate::plugins::PluginHost::new(
++        base.join("data").join("plugins"),
++        // Web 模式下插件事件暂无人订阅：桌面版的 sink 服务 Tauri 窗口，这里没有窗口层。
++        Arc::new(|_: Option<&str>, _: crate::plugins::PluginEvent| {}),
++        ide_plugin::Limits::default(),
++    )?);
++    host.set_plugin_host(&plugin_host);
++    plugin_language_registry.attach_plugins(plugin_host.language_store().clone());
++    ide_language::set_external_syntax(Some(plugin_host.syntax_provider()));
++    ide_run::set_external_detection(Some(plugin_host.run_detection()));
++    ide_run::java_agent::set_java_agent_source(Some(plugin_host.java_agents()));
++    plugin_host.set_workspace(Some(Arc::new(crate::plugins::HostWorkspace(Arc::downgrade(&host)))));
++    plugin_host.set_default_market_url(Some(crate::plugins::OFFICIAL_MARKET_INDEX.into()));
++    plugin_host.use_credential_store();
++    crate::plugins::set_editor_providers(Some(&plugin_host));
++    plugin_host.load_all();
++
+     let shell = Arc::new(WebShellState::new(&config_dir, default_project, config.trust_project));
+     let mut dispatcher = Dispatcher::standard();
+     dispatcher.add(SYNC_COMMAND, crate::catalogue::TrustClass::Trusted, move |c| {

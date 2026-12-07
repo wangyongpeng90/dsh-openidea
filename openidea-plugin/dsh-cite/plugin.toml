@@ -1,0 +1,32 @@
+# [261207-6jwc4v] OpenIDEA 插件：把右键选中的文件/目录引用到 dsh 对话。
+# 详见 docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+id = "dsh.cite"
+name = "dsh 引用 (Cite to dsh)"
+version = "0.1.0"
+description = "在项目树、编辑器、编辑器标签的右键菜单里加一项「引用到 dsh」，把选中的路径送进 dsh 对话。"
+authors = ["dsh-openidea"]
+license = "MIT"
+engines.openidea = "^1.20"
+wasm = "dist/plugin.wasm"
+activation = ["on-command:*"]
+
+[capabilities]
+# 回环地址的 WebSocket 走 net:<host>（io.wit：loopback 用 net:<host>，不额外要 net.http）。
+required = ["project.read", "net:127.0.0.1"]
+
+[[contributes.commands]]
+id = "cite"
+title = "引用到 dsh"
+
+# 三个右键位置：项目树 / 编辑器 / 编辑器标签。同一个命令复用三次。
+[[contributes.menus]]
+menu = "projectView.context"
+command = "cite"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "cite"
+
+[[contributes.menus]]
+menu = "editorTab.context"
+command = "cite"

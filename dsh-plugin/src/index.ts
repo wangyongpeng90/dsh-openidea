@@ -20,6 +20,7 @@ import { BridgeClient } from './bridge-client.js';
 import { OpenideaLauncher } from './launcher.js';
 import { ServerManager } from './server-manager.js';
 import { applySystemLocale } from './locale.js';
+import { CiteQueue, parseCiteParams, registerCiteRoutes } from './cite-queue.js';
 
 /** 插件名 */
 export const name = 'openidea';
@@ -96,11 +97,23 @@ export function apply(ctx: Context): void {
   bridgeClient.on('disconnected', () => logger.warn('Bridge disconnected'));
   bridgeClient.on('error', (e: Error) => logger.error('Bridge error: %s', e.message));
 
+  // [261207-6jwc4v] IDE 右键「引用到 dsh」走这里：插件把路径发到 bridge，
+  // bridge 转给我们，入队等 client 端来取（真正插入 chip 的是浏览器里的 client 插件）。
+  const citeQueue = new CiteQueue();
   bridgeClient.on('event:dsh.fileSelected', (params) => {
-    logger.info('[Phase 1] file selected in openidea: %o', params);
+    const request = parseCiteParams(params);
+    if (request === undefined) {
+      logger.warn('ignored malformed dsh.fileSelected: %o', params);
+      return;
+    }
+    citeQueue.push(request);
+    logger.info('queued %d cite path(s) from %s', request.entries.length, request.project);
   });
   bridgeClient.on('event:dsh.dirSelected', (params) => {
-    logger.info('[Phase 1] dir selected in openidea: %o', params);
+    const request = parseCiteParams(params);
+    if (request === undefined) return;
+    citeQueue.push(request);
+    logger.info('queued %d cite dir(s) from %s', request.entries.length, request.project);
   });
 
   // ---- 2. OpenIDEA 启动器 ----
@@ -134,7 +147,15 @@ export function apply(ctx: Context): void {
     }
   })();
 
-  // ---- 4. 路由：GET /openidea/web-url（返回 iframe URL）----
+  // ---- 4. 路由：引用投递（client 从这里取待插入的引用）----
+  // [261207-6jwc4v] 见 docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+  ctx.effect(() => {
+    const dispose = registerCiteRoutes(citeQueue, (path, handler) =>
+      ctx.webServer.register({ kind: 'exact', path, handler }));
+    return dispose;
+  }, 'openidea: cite routes');
+
+  // ---- 5. 路由：GET /openidea/web-url（返回 iframe URL）----
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: '/openidea/web-url',

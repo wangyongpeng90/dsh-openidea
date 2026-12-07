@@ -1,0 +1,23 @@
+# [261207-6jwc4v] 见 docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+[package]
+name = "openidea-plugin-dsh-cite"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 插件独立构建（target wasm32-wasip2），不加入 IDE 的 workspace。
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+openidea-plugin = { path = "../../openidea/sdk/rust/openidea-plugin" }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"

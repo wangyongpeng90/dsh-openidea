@@ -131,18 +131,52 @@ dsh 插件（已订阅 event:dsh.fileSelected）
   span: { start, end, draftRev } }
 ```
 
+#### ★ span 必须来自 `captureInsertion()`
+
+`ui-conversation/src/client/input/facade.ts` 里有 revision CAS：
+
+```ts
+insertReference(ref: ReferenceInsert, span: TokenSpan): boolean {
+  if (phase !== 'plain' && phase !== 'claimed') return false
+  if (span.draftRev !== this.rev) return false     // ← 不匹配就静默拒绝
+  ...
+}
+```
+
+`draftRev` 是编辑器内部的递增修订号，**外部构造的 span 一定会被拒绝**（返回 false，什么也不发生，
+连报错都没有）。正确做法是：
+
+```ts
+const span = input.captureInsertion()   // 返回 { start, end, draftRev }，都是当前真实值
+actx.bail(actx, 'slash/input-insert-reference', { reference, span })
+```
+
+**每插一枚 chip 都要重新 `captureInsertion()`**：上一枚已经改过草稿，旧 rev 立刻失效。
+
+#### 末尾空格由 dsh 自己加
+
+`ui-conversation/src/client/input/editor/runtime.ts`：
+
+```ts
+const nodes = tail === ' ' ? [chip] : [chip, $createTextNode(' ')]
+```
+
+所以「每个 chip 后面跟一个空格」不需要我们手动插入，**手动加会导致双空格**。
+
 ## 实施步骤
 
-- [ ] **1. 给 `openidea-server --web` 补 PluginHost**（patch）
-      现状：`web_server/mod.rs` 完全没有创建 `PluginHost`，所以 web 模式下 WASM 插件根本不加载。
-      参照桌面版 `src-tauri/src/commands/plugin.rs:106`：`PluginHost::new(data_dir.join("plugins"), sink, Limits::default())` + `host.set_plugin_host(&plugins)`。
-- [ ] **2. 搭插件骨架**：`openidea-plugin/dsh-cite/`，`plugin.toml` 声明命令 + 三个菜单 + `net:127.0.0.1` 能力
-- [ ] **3. 实现插件命令**：读 `ctx.project()` / `ctx.selected-paths()`，用 `workspace.stat` 判类型，走 WebSocket 发消息
-- [ ] **4. 写 `scripts/sync-openidea-plugin.mjs`**：构建前把插件复制进 `openidea/plugins/`（submodule 保持干净）
-- [ ] **5. bridge 侧**：确认单连接够用，无需改造（已有 `Map<Role, Client>` 单客户端模型即可）
-- [ ] **6. dsh 插件 host 半边**：把 `dsh.fileSelected` 事件从 bridge 转给 client
-- [ ] **7. dsh 插件 client 半边**：接收 → 计算相对/绝对路径 → `slash/input-insert-reference` 插入 → 末尾补空格
-- [ ] **8. IDE 侧 toast**：成功/失败反馈
+- [x] **1. 给 `openidea-server --web` 补 PluginHost**（patch）
+      已产出 `patches/261207-6jwc4v-web-plugin-host.patch`，`cargo check -p ide-host --bin openidea-server --release` 通过。
+- [x] **2. 搭插件骨架**：`openidea-plugin/dsh-cite/`，`plugin.toml` 声明命令 + 三个菜单 + `net:127.0.0.1` 能力
+- [x] **3. 实现插件命令**：读 `ctx.project()` / `ctx.selected_paths()`，用 `project.stat` 判类型，走 `WebSocket` 发消息
+      已编译为 wasm：`cargo build --release --target wasm32-wasip2` → 205 KB
+- [x] **4. 构建与同步脚本**：
+      `scripts/sync-openidea-plugin.mjs`（复制进 submodule，幂等 + `--check`）
+      `scripts/build-openidea-plugin.mjs`（一条命令：构建 wasm → dist → 同步）
+- [x] **5. bridge 侧**：确认单连接够用，**无需任何改造**（`Map<Role, Client>` 单客户端模型即可）
+- [x] **6. dsh 插件 host 半边**：`src/cite-queue.ts`（暂存队列 + 两个路由）+ `index.ts` 订阅 `dsh.fileSelected`
+- [x] **7. dsh 插件 client 半边**：轮询 `/openidea/cite/pending` → `captureInsertion()` → `slash/input-insert-reference`
+- [x] **8. IDE 侧 toast**：`plugin_host::notify` 成功 / 失败两个分支
 - [ ] **9. 端到端验证**
 
 ## 验证方式

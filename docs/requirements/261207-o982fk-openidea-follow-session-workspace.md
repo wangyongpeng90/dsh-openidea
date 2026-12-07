@@ -2,7 +2,7 @@
 
 - **ID**: `261207-o982fk`
 - **分支**: `feat/261207-o982fk-openidea-follow-session-workspace`
-- **状态**: 🚧 进行中
+- **状态**: ✅ 已完成
 - **创建日期**: 2026-12-07
 - **负责人**: wangyongpeng90
 

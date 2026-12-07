@@ -19,6 +19,7 @@ import { BridgeManager } from './bridge-manager.js';
 import { BridgeClient } from './bridge-client.js';
 import { OpenideaLauncher } from './launcher.js';
 import { ServerManager } from './server-manager.js';
+import { applySystemLocale } from './locale.js';
 
 /** 插件名 */
 export const name = 'openidea';
@@ -114,6 +115,17 @@ export function apply(ctx: Context): void {
   });
 
   void (async () => {
+    // 在服务进程起来之前落语言：openidea-server --web 不跑桌面版的
+    // initialize_global_locale，默认值写死 en；这里按系统语言补上（不覆盖用户已选）。
+    try {
+      const applied = applySystemLocale();
+      if (applied.state === 'seeded') logger.info('OpenIDEA UI language set to %s (%s)', applied.locale, applied.path);
+      else if (applied.state === 'already-set') logger.info('OpenIDEA UI language already chosen: %s', applied.locale);
+      else logger.warn('cannot seed OpenIDEA UI language: %s', applied.error);
+    } catch (e) {
+      logger.warn('cannot seed OpenIDEA UI language: %s', (e as Error).message);
+    }
+
     try {
       await serverManager.start();
       logger.info('OpenIDEA server ready at %s', serverManager.getWebUrl());

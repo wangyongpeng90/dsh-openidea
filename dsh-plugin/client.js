@@ -186,13 +186,10 @@ window.__ModuleLoader__.load({
                 console.error('[dsh-openidea] read cwd failed:', err);
               }
 
-              // 打开 tab：尽量开在这一行自己的会话上，而不是当前屏幕上的会话
+              // 打开 tab：开在当前屏幕的会话上（侧边栏的布局是按会话存储的，
+              // 未挂载过的会话还没有可写的布局），tab body 会自己取该会话的工作区。
               const right = ctx.sidebarRight;
               try {
-                if (right && typeof right.openTabIn === 'function') {
-                  right.openTabIn(sessionId, KIND, {});
-                  return;
-                }
                 if (right && typeof right.openTab === 'function') {
                   right.openTab(KIND, {});
                   return;

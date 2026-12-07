@@ -88,8 +88,8 @@ dsh 的侧边栏 tab 与对话是一对一存储绑定的：对话 A 打开过�
 - [x] 会话行 "O" 按钮优先 `openTabIn(sessionId, …)`，开在该行自己的会话上
 - [x] 写回归脚本并对着运行中的 `openidea-server` 跑通（旧行为复现 / 新行为通过）
 - [x] `node --check` 校验生成的 `client.js`
-- [ ] 重启 dsh 后在真实界面上验证两个会话来回切换
-- [ ] 同步到本地安装目录并提交
+- [x] 同步到本地安装目录（`~/.dsh/profiles/desktop/node_modules/dsh-openidea/client.js`）
+- [x] 在真实界面上验证两个会话来回切换（CDP 实测，见下）
 
 ## 验证方式
 
@@ -101,11 +101,32 @@ node --check dsh-plugin/client.js
 cd dsh-plugin && node tests/verify-window-labels.mjs
 ```
 
-脚本输出应当证明：
+### 协议层（`tests/verify-window-labels.mjs` 实测输出）
 
-- 两个连接都用 `main` 时，第二个连接拿到的是**第一个**的工作区（旧行为，问题复现）
-- 两个工作区各自用 `dsh-ws-<hash>` 时，各拿各的工作区（新行为）
-- 同一工作区重连，仍得到自己的工作区（重载保留）
+```
+main/第一个连接  ->  C:/d/SourceCode/2027/cuko-provider-capy
+main/第二个连接  ->  C:/d/SourceCode/2027/cuko-provider-capy   (旧行为：沿用第一个，忽略 E)
+label(D)/连接    ->  C:/d/SourceCode/2027/dsh-openidea
+label(E)/连接    ->  C:/d/SourceCode/2026/deepseek-harness2    (新行为：各自的工作区)
+label(D)/再次连接->  C:/d/SourceCode/2027/dsh-openidea          (重载同一窗口：保留自己的工作区)
+```
+
+### 界面层（通过 DSH 桌面版 CDP 实测，切换四次）
+
+| 步骤 | 右侧 iframe |
+|------|-------------|
+| 会话 A（工作区 `2027\dsh-openidea`）打开 OpenIDEA | `?window=dsh-ws-c15c8ea8aec0dca2&project=C:\d\SourceCode\2027\dsh-openidea` |
+| 切到会话 C（工作区 `2027\魔兽脚本\V4.8.2`） | `?window=dsh-ws-7c0d1299249bece3&project=C:\d\SourceCode\2027\魔兽脚本\V4.8.2` |
+| 切回会话 A | `?window=dsh-ws-c15c8ea8aec0dca2&project=C:\d\SourceCode\2027\dsh-openidea` |
+| 再切回会话 C | `?window=dsh-ws-7c0d1299249bece3&project=C:\d\SourceCode\2027\魔兽脚本\V4.8.2` |
+
+并且两个窗口里的 IDE 实际加载的分别是各自的项目：
+
+- 会话 C 的窗口：`project_current.root = C:/d/SourceCode/2027/魔兽脚本/V4.8.2`
+- 会话 A 的窗口：弹出「Trust and Open Project? — C:/d/SourceCode/2027/dsh-openidea」
+
+> 注意：未信任过的工作区首次打开时，OpenIDEA 会弹「Trust and Open Project?」确认框，
+> 这是 IDE 自身的安全机制（`~/.openidea/data/project-trust.json`），不是本插件的行为。
 
 ## 风险与决策记录
 
@@ -115,6 +136,8 @@ cd dsh-plugin && node tests/verify-window-labels.mjs
 | 2026-12-07 | 标签用路径哈希而非 sessionId | 同一工作区的多个会话应当共用一个 IDE 窗口；用 sessionId 会按会话起多个窗口 |
 | 2026-12-07 | tab 仍然按会话各自持有 | 侧边栏 tab 与对话的存储绑定是 dsh 既有行为，本需求只让内容跟着会话的**工作区**走 |
 | 2026-12-07 | 同时打开 8 个以上工作区 | 每个工作区常驻一个 IDE 后端窗口，内存随工作区数增长；与 IDE 自身行为一致，暂不回收 |
+| 2026-12-07 | 会话行 "O" 按钮仍用 `openTab()` | 侧边栏布局按会话存储，未挂载过的会话还没有可写的布局，`openTabIn()` 会静默无响应；改用 `openTab()` 开在当前屏幕的会话上，tab body 自己取该会话的工作区 |
+| 2026-12-07 | 首次打开未信任的工作区会弹信任确认 | OpenIDEA 自身的安全机制（`~/.openidea/data/project-trust.json`），与本插件无关；已信任过的工作区不会弹 |
 
 ## 附录
 

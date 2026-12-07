@@ -18,6 +18,7 @@ import { getConfig } from './config.js';
 import { BridgeManager } from './bridge-manager.js';
 import { BridgeClient } from './bridge-client.js';
 import { OpenideaLauncher } from './launcher.js';
+import { ServerManager } from './server-manager.js';
 
 /** 插件名 */
 export const name = 'openidea';
@@ -106,7 +107,35 @@ export function apply(ctx: Context): void {
     explicitPath: config.openideaExe !== 'openidea' ? config.openideaExe : undefined,
   });
 
-  // ---- 3. Host 路由：POST /openidea/open ----
+  // ---- 3. OpenIDEA Server 管理 ----
+  const serverManager = new ServerManager({
+    explicitPath: config.serverExe || undefined,
+    port: config.serverPort,
+  });
+
+  void (async () => {
+    try {
+      await serverManager.start();
+      logger.info('OpenIDEA server ready at %s', serverManager.getWebUrl());
+    } catch (e) {
+      logger.warn('OpenIDEA server not started: %s (plugin will still work but iframe will be empty)', (e as Error).message);
+    }
+  })();
+
+  // ---- 4. 路由：GET /openidea/web-url（返回 iframe URL）----
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/openidea/web-url',
+    handler: (req: IncomingMessage, res: ServerResponse) => {
+      sendJson(res, 200, {
+        url: serverManager.getWebUrl(),
+        port: serverManager.getPort(),
+        status: serverManager.getStatus().state,
+      });
+    },
+  }), 'openidea: GET /openidea/web-url');
+
+  // ---- 5. Host 路由：POST /openidea/open ----
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: OPEN_PATH,
@@ -175,9 +204,11 @@ export function apply(ctx: Context): void {
       bridgeClient.disconnect();
       bridgeManager.dispose();
       launcher.dispose();
+      serverManager.dispose();
       logger.info('OpenIDEA plugin disposed');
     };
   });
 }
+
 
 

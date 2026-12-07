@@ -232,9 +232,36 @@ window.__ModuleLoader__.load({
            * 另外 chip 后面自动补空格也由 dsh 负责（runtime.ts 的 tail 规则），
            * 这里不需要手动加，否则会出双空格。
            */
+          /**
+           * 按 dsh 原生 @ 的语法构造引用文本（file-reference/grammar.ts 的
+           * `formatFileMention`）：
+           *   - 目录结尾补一个 `/`；
+           *   - 默认形如 `@path`，含空白/引号/控制字符时用 `@"path"`
+           *     （目录只开引号不闭合，方便继续补全下一层）；
+           *   - `ref` 和 `clipboardText` 都必须带这个 `@`，否则 chip 只是
+           *     一段普通文本，发送时不会被识别成引用。
+           *
+           * [261207-6jwc4v] 之前漏了 `@` 前缀，表现是 chip 显示了但语义不对
+           * （原生是 `@dsh-plugin/…`，我们只有 `dsh-plugin/…`）。
+           */
+          const formatMention = (path, isDirectory) => {
+            const withSlash = isDirectory ? path + '/' : path;
+            // 原生拒绝对含引号或控制字符的路径做引用；这里保持一致，退回普通文本。
+            if (/[\u0000-\u001f\u007f-\u009f"]/u.test(withSlash)) return undefined;
+            const needsQuote = /\s/u.test(withSlash);
+            if (!needsQuote) return '@' + withSlash;
+            return isDirectory ? '@"' + withSlash : '@"' + withSlash + '"';
+          };
+
           const insertReference = (target, entry) => {
             const refPath = toReferencePath(target.cwd, entry.path);
-            const label = baseName(entry.path);
+            const isDirectory = entry.kind === 'directory';
+            const mention = formatMention(refPath, isDirectory);
+            if (mention === undefined) {
+              console.warn('[dsh-openidea] insert: path not representable as a mention', refPath);
+              return false;
+            }
+            const label = baseName(entry.path) + (isDirectory ? '/' : '');
             const actx = ctx.sessions.scope(target.sessionId);
             // [261207-6jwc4v] 诊断：插入这条链每一步都可能静默失败（scope 拿不到、
             // inputTriggers 没注入、captureInsertion 抛错、bail 返回 false），
@@ -262,10 +289,11 @@ window.__ModuleLoader__.load({
               const applied = actx.bail(actx, 'slash/input-insert-reference', {
                 reference: {
                   source: 'reference',
-                  ref: refPath,
+                  // [261207-6jwc4v] ref 与 clipboardText 都要带 @ 前缀（原生同款）。
+                  ref: mention,
                   label,
-                  appearance: entry.kind === 'directory' ? 'folder' : 'file',
-                  clipboardText: refPath,
+                  appearance: isDirectory ? 'folder' : 'file',
+                  clipboardText: mention,
                 },
                 span,
               });

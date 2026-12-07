@@ -227,3 +227,40 @@ cd bridge && node tests/test-dual.mjs    # 双向通信（AGENT.md 要求：改�
 - 连接生命周期：`openidea/crates/ide-host/src/plugins/websocket.rs`
 - dsh 输入插入契约：`packages/client/ui-conversation/src/client/contract/input.ts`
 - bridge 协议：`bridge/src/protocol.ts`
+
+## 实施进展（2026-12-07 夜）
+
+### 已打通
+
+| 环节 | 证据 |
+|------|------|
+| 插件被 IDE 加载 | 设置 › 插件 显示「dsh 引用 (Cite to dsh)」，Enabled，权限两个都勾上 |
+| 插件被扫描 | 日志 `plugin package scan found=1` / `plugin package dir=...\dsh-cite\0.1.0` |
+| 插件授权 | 日志 `plugin granted id="dsh.cite" granted=2 pending=0` |
+| 插件激活 | `plugin_list` 里 `status: "active"`，`stats.calls: 1` |
+| **右键菜单出现** | 项目树右键菜单含「引用到 dsh」（在「发送给 Agent」之后） |
+| 命令被调用 | 点击后插件执行（`calls` 递增），IDE 弹出结果提示 |
+
+### 现在卡在
+
+点击菜单后弹出 `引用到 dsh 失败 / WebSocket connection failed`：
+WASM 插件连 `ws://127.0.0.1:3081?role=openidea` 握手失败。
+
+已排除：bridge 未启动（3081 在听）、bridge 拒连（node 用三种 URL 形式都 OK）、
+代理拦截（`ProxySettings::bypasses()` 对 127.0.0.1 直接放行）、能力未授权（`granted=2`）。
+
+正在做的：把 `websocket.rs` 里第 144 行的 `WebSocket connection failed` 换成带 `{error}` 的详情，
+以便区分 TLS / 协议版本 / 非 101 状态码。
+
+### 这一路上踩过并已修复的坑（勿再犯）
+
+1. **`plugin_list` 是硬编码的桩** —— web 模式原本永远返回空列表，任何插件都不显示。
+   必须接到真实 `PluginHost`（对照 `src-tauri/src/commands/plugin.rs:184`）。
+2. **`menu_model` 不含插件项** —— 它只生成主菜单，不能用来判断插件是否加载。
+3. **`PluginHost` 被弱引用丢弃** —— `set_plugin_host` 存的是 `Arc::downgrade`，
+   局部变量一离开作用域就失效；必须让 `ServerState` 持有强引用。
+4. **漏调 `startup_finished()`** —— 不调则插件永远停在 Inactive（对照 `remote_host.rs:321`）。
+5. **`os error 5` 不是代码问题** —— 从 `C:\d\SourceCode\...\target\release\` 启动的 exe 写不了
+   `~/.openidea/`（同一个 exe 拷到 `%TEMP%` 启动则零错误）。部署时应把 exe 放到正常位置。
+6. **dsh 侧插件新增文件必须同步** —— 新增 `cite-queue.js` 没复制到安装目录，
+   导致 import 失败、整个插件被 dsh 跳过（侧边栏按钮和端口全没了）。

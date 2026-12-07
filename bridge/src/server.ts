@@ -35,6 +35,14 @@ export class BridgeServer {
 
   constructor(port: number = DEFAULT_PORT) {
     this.wss = new WebSocketServer({ port });
+    // [261207-6jwc4v] 握手诊断：IDE 的插件侧连不上时报的是 "HTTP 400"，
+    // 但 ws 库只在升级请求本身不合法时才回 400，所以必须看到原始请求头。
+    this.wss.on('headers', (headers: string[]) => {
+      console.log('[bridge] handshake headers: ' + headers.join(' | '));
+    });
+    this.wss.on('error', (error: Error) => {
+      console.error('[bridge] server error: ' + error.message);
+    });
     this.setupHandlers();
     console.log(`[bridge] Server listening on ws://127.0.0.1:${port}`);
   }

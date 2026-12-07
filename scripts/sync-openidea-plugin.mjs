@@ -28,8 +28,14 @@ const SOURCE = join(repo, 'openidea-plugin', 'dsh-cite');
 /** 落进 submodule 的位置：与内置插件平级，但单独一个 dsh/ 分组。 */
 const TARGET = join(repo, 'openidea', 'plugins', 'dsh', 'dsh-cite');
 
-/** 不该复制的东西：构建产物、依赖、本地状态。 */
-const SKIP = new Set(['node_modules', 'target', 'dist', '.git']);
+/**
+ * 不该复制的东西：依赖、本地状态、中间产物。
+ *
+ * [261207-6jwc4v] 注意：**dist/ 必须复制**——plugin.toml 里写着
+ * `wasm = "dist/plugin.wasm"`，那才是插件的本体。把 dist 排除掉会让
+ * 同步出一个没有 wasm 的空壳插件。
+ */
+const SKIP = new Set(['node_modules', 'target', '.git']);
 
 /** 递归收集 <相对路径, mtime+size> 快照，用于判断是否需要重新复制。 */
 function snapshot(dir, base = dir, out = new Map()) {

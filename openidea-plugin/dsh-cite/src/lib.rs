@@ -30,9 +30,19 @@ static SOCKET: OnceLock<Mutex<Option<WebSocket>>> = OnceLock::new();
 pub struct DshCite;
 
 /// 连接地址：总是带 role 查询参数，bridge 据此区分 dsh 侧与 IDE 侧。
+///
+/// [261207-6jwc4v] 必须显式补齐 path 的斜杠。`ws://host:port` 直接接 `?role=…`
+/// 会让握手请求行变成 `GET ?role=… HTTP/1.1`，bridge 的 ws 库回 400 Bad Request。
+/// 实测：`GET /?role=openidea` → 101，`GET ?role=openidea` → 400。
 fn bridge_url() -> String {
-    let base = std::env::var("DSH_BRIDGE_URL").unwrap_or_else(|_| DEFAULT_BRIDGE.to_owned());
-    let sep = if base.contains('?') { "&" } else { "?" };
+    let mut base = std::env::var("DSH_BRIDGE_URL").unwrap_or_else(|_| DEFAULT_BRIDGE.to_owned());
+    base = base.trim_end_matches('/').to_owned();
+    // 有 scheme 且 scheme 之后没有路径时，补一个根路径。
+    if let Some(after) = base.find("://").map(|i| &base[i + 3..])
+        && !after.contains('/') {
+        return format!("{base}/?role=openidea");
+    }
+    let sep = if base.contains('?') { '&' } else { '?' };
     format!("{base}{sep}role=openidea")
 }
 
@@ -137,8 +147,9 @@ mod tests {
     use openidea_plugin::mock::MockHost;
 
     #[test]
-    fn bridge_url_adds_the_role_query() {
-        assert_eq!(bridge_url(), "ws://127.0.0.1:3081?role=openidea");
+    fn bridge_url_adds_the_role_query_with_a_path_slash() {
+        // 没有斜杠时 bridge 回 400，这个断言锁住行为。
+        assert_eq!(bridge_url(), "ws://127.0.0.1:3081/?role=openidea");
     }
 
     #[test]

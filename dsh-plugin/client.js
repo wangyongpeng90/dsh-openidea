@@ -123,7 +123,14 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['sessions', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs'],
+      // [261207-6jwc4v] inputTriggers 必须在这里声明：cordis 的注入服务没声明就直接访问会抛
+      // "cannot get property X without inject"。它是插入引用 chip 的入口。
+      // [261207-6jwc4v] conversation 提供 input.for(actx)（插入 chip 的入口）；
+      // inputTriggers 负责 @ 触发的候选。两者都要在 inject 里声明，否则 cordis 访问即抛错。
+      inject: [
+        'sessions', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs',
+        'conversation', 'inputTriggers',
+      ],
       apply(ctx) {
         // === 1. locale ===
         try {
@@ -229,12 +236,30 @@ window.__ModuleLoader__.load({
             const refPath = toReferencePath(target.cwd, entry.path);
             const label = baseName(entry.path);
             const actx = ctx.sessions.scope(target.sessionId);
-            if (!actx) return false;
+            // [261207-6jwc4v] 诊断：插入这条链每一步都可能静默失败（scope 拿不到、
+            // inputTriggers 没注入、captureInsertion 抛错、bail 返回 false），
+            // 先把它逐段打出来，定位卡在哪。
+            if (!actx) { console.warn('[dsh-openidea] insert: no actx for', target.sessionId); return false; }
             // 每插一个都重新取 span：上一枚 chip 已经改变过草稿，旧 rev 会失效。
-            const input = ctx.inputTriggers.sessionOf(actx);
-            const span = input.captureInsertion();
+            //
+            // [261207-6jwc4v] 正确的取法：`ctx.conversation.input.for(actx)` 返回 SessionInput，
+            // 它的 `actions.captureInsertion()` 给出 { start, end, draftRev }（当前光标 + 真实修订号）。
+            // 三个容易踩错的点：
+            //   1. 服务名是 `conversation`，不是 `uiConversation`（后者没有 input）；
+            //   2. `inputTriggers.sessionOf()` 返回 InputTriggerController，没有 captureInsertion；
+            //   3. 两个服务都必须在 inject 里声明，否则访问即抛错。
+            let span;
             try {
-              return actx.bail(actx, 'slash/input-insert-reference', {
+              const resolver = ctx.conversation && ctx.conversation.input;
+              if (!resolver) { console.warn('[dsh-openidea] insert: conversation.input missing'); return false; }
+              const input = resolver.for(actx);
+              span = input.actions.captureInsertion();
+            } catch (e) {
+              console.warn('[dsh-openidea] insert: captureInsertion failed', e);
+              return false;
+            }
+            try {
+              const applied = actx.bail(actx, 'slash/input-insert-reference', {
                 reference: {
                   source: 'reference',
                   ref: refPath,
@@ -243,9 +268,14 @@ window.__ModuleLoader__.load({
                   clipboardText: refPath,
                 },
                 span,
-              }) === true;
+              });
+              if (applied !== true) {
+                console.warn('[dsh-openidea] insert: bail returned', applied, 'span=', JSON.stringify(span), 'ref=', refPath);
+                return false;
+              }
+              return true;
             } catch (e) {
-              console.error('[dsh-openidea] insert reference failed:', e);
+              console.error('[dsh-openidea] insert reference threw:', e);
               return false;
             }
           };

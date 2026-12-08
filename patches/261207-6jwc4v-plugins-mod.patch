@@ -1,0 +1,57 @@
+# [261207-6jwc4v] 自动导出，勿手改。
+# 来源：openidea/ 的本地改动，由 scripts/export-patch.mjs 生成。
+# 应用：node scripts/apply-patches.mjs（或在 openidea/ 下 git apply）
+# 档案：docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+diff --git a/crates/ide-host/src/plugins/mod.rs b/crates/ide-host/src/plugins/mod.rs
+index 39b8d43..4adc560 100644
+--- a/crates/ide-host/src/plugins/mod.rs
++++ b/crates/ide-host/src/plugins/mod.rs
+@@ -619,6 +619,16 @@ impl PluginHost {
+             );
+         }
+         let dirs = package_dirs(&self.plugins_dir);
++        // [261207-6jwc4v] 诊断：web 模式下插件加载是新增能力，出问题时需要看到扫到了什么。
++        // 用 warn 而非 info：默认日志级别下也能看到，排查"插件没出现"时不用改环境变量。
++        tracing::warn!(
++            plugins_dir = %self.plugins_dir.display(),
++            found = dirs.len(),
++            "plugin package scan"
++        );
++        for dir in &dirs {
++            tracing::warn!(dir = %dir.display(), "plugin package");
++        }
+         self.migrate_grants(&dirs);
+         // Every package is listed before any starts: a plugin's requirements are
+         // decided against all of them, and each starts after the plugins it needs.
+@@ -3095,8 +3105,10 @@ impl PluginHost {
+             Decision::NeedsConfirmation { new, .. } => {
+                 let mut meta = plugin.meta.lock();
+                 meta.status = PluginStatus::NeedsConsent;
+-                meta.pending = new;
++                meta.pending = new.clone();
+                 meta.granted.clear();
++                // [261207-6jwc4v] 诊断：web 模式没有授权界面，卡在这里就永远不会激活。
++                tracing::warn!(id = plugin.id(), needs = ?new, "plugin needs consent");
+                 return;
+             }
+         };
+@@ -3118,9 +3130,19 @@ impl PluginHost {
+         }
+         {
+             let mut meta = plugin.meta.lock();
++            let granted_count = granted.len();
++            let pending_count = pending.len();
+             meta.granted = granted;
+             meta.pending = pending;
+             meta.status = if plugin.manifest().wasm.is_some() { PluginStatus::Inactive } else { PluginStatus::Static };
++            // [261207-6jwc4v] 诊断：确认插件走到"已授权"这一步，而不是卡在 NeedsConsent。
++            tracing::warn!(
++                id = plugin.id(),
++                granted = granted_count,
++                pending = pending_count,
++                status = ?meta.status,
++                "plugin granted"
++            );
+         }
+         let eager = (plugin.manifest().activation.contains(&ActivationEvent::StartupFinished)
+             && self.startup_finished.load(Ordering::Acquire))

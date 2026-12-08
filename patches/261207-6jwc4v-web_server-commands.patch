@@ -1,0 +1,87 @@
+# [261207-6jwc4v] 自动导出，勿手改。
+# 来源：openidea/ 的本地改动，由 scripts/export-patch.mjs 生成。
+# 应用：node scripts/apply-patches.mjs（或在 openidea/ 下 git apply）
+# 档案：docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+diff --git a/crates/ide-host/src/web_server/commands.rs b/crates/ide-host/src/web_server/commands.rs
+index e58fefc..be9050e 100644
+--- a/crates/ide-host/src/web_server/commands.rs
++++ b/crates/ide-host/src/web_server/commands.rs
+@@ -45,6 +45,26 @@ impl WebShellState {
+     /// Seeds a pending project launch for `window` (from URL `?project=...` or `--project`),
+     /// or the project the window already has open when its page reloads.
+     pub fn seed_launch(&self, host: &Host, window: &str, requested_project: Option<PathBuf>) {
++        // [261207-6jwc4v] 显式传入的项目优先于窗口里已有的项目。
++        //
++        // 上游原来的顺序是「窗口已有项目就沿用它，忽略 requested_project」，这适合
++        // 浏览器里刷新页面的场景（保住索引与语言服务）。但嵌入方（dsh）的模型不同：
++        // 宿主按"当前会话的工作区"算出 window 与 project 一起传进来，会话一换，
++        // 同一个 window 也可能指向另一个工作区。沿用旧项目会让用户看到上一个项目的
++        // 内容 —— 出现的正是 "打开 xxxx-dou-bao，IDE 里却是别的项目"。
++        //
++        // 所以：传了 requested_project 就以它为准（同一窗口换项目由 open_project 接管，
++        // 它会关掉旧项目并开新的）；没传才退回"沿用窗口已有项目"的重载语义。
++        let requested = requested_project.filter(|p| !p.as_os_str().is_empty());
++        if let Some(path) = requested {
++            if self.trust_default_project
++                && let Err(e) = host.trust.inherit(&path)
++            {
++                tracing::warn!("cannot trust {}: {e}", path.display());
++            }
++            self.launches.lock().insert(window.to_owned(), path);
++            return;
++        }
+         if let Ok(project) = host.project(window) {
+             // A reloaded page gets the project the window still has: reopening it keeps its
+             // index, language servers and runs.
+@@ -53,10 +73,9 @@ impl WebShellState {
+             }
+             return;
+         }
+-        let target = requested_project.or_else(|| self.default_project.clone());
+-        if let Some(path) = target {
++        // 没传 requested_project：退回 `--project` 指定的默认工作区（CLI 启动的场景）。
++        if let Some(path) = self.default_project.clone() {
+             if self.trust_default_project
+-                && self.default_project.as_ref().is_some_and(|p| p == &path)
+                 && let Err(e) = host.trust.inherit(&path)
+             {
+                 tracing::warn!("cannot trust {}: {e}", path.display());
+@@ -409,8 +428,36 @@ pub fn register(dispatcher: &mut Dispatcher, shell: Arc<WebShellState>) {
+         dispatcher.add(null_opt, trust, |_| async move { Ok(Value::Null) });
+     }
+ 
+-    dispatcher.add("plugin_list", TrustClass::Always, |_| async move {
+-        Ok(json!({ "plugins": [], "activeTheme": null, "ui": [] }))
++    // [261207-6jwc4v] 原来这里是个桩：永远返回空列表，于是前端的「设置 › 插件」
++    // 显示"没有本地插件包"、右键菜单也永远没有插件项 —— 任何插件都受影响，不只是我们的。
++    // 桌面版在 src-tauri/src/commands/plugin.rs 的 plugin_list 里读真实的 PluginHost，
++    // 这里对齐它的行为（等待初始加载 → 同步链接与项目插件 → 取快照）。
++    dispatcher.add("plugin_list", TrustClass::Always, |c| async move {
++        let Some(host) = c.host.plugin_host() else {
++            // 没装插件宿主（例如被裁掉的构建）：保持旧的空结果，前端照常渲染。
++            return Ok(json!({ "plugins": [], "activeTheme": null, "ui": [] }));
++        };
++        let root = c.host.project(&c.window).ok().map(|p| p.root.clone());
++        c.host
++            .blocking(move || {
++                // 与桌面版同一个等待：窗口在启动时就打开时，别抢在首次加载完成前答复。
++                let _ = host.wait_initial_load(std::time::Duration::from_secs(5));
++                host.sync_links();
++                if let Some(root) = &root {
++                    host.sync_project(root);
++                }
++                Ok(serde_json::to_value(host.list(root.as_deref())).unwrap_or(Value::Null))
++            })
++            .await
++    });
++
++    // [261207-6jwc4v] 设置页的启用/禁用开关；桌面版同样是转发给 PluginHost。
++    dispatcher.add("plugin_set_enabled", TrustClass::Always, |c| async move {
++        let id: String = c.arg("id")?;
++        let enabled: bool = c.arg("enabled")?;
++        let Some(host) = c.host.plugin_host() else { return Ok(Value::Null) };
++        c.host.blocking(move || Ok(host.set_enabled(&id, enabled))).await?;
++        Ok(Value::Null)
+     });
+ 
+     // Caches & LSP & Web & Workspace & HTTP helpers already available through ide-host dependencies.

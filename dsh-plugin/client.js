@@ -84,7 +84,15 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return projected || listed || '';
+      // [261207-6jwc4v] 顺序很关键：**先用自己的 cwd**。
+      //
+      // 会话列表行里的 cwd 是按 sessionId 精确取出来的，切会话必然跟着变；
+      // 而 workingDirectory 投影在会话刚挂载、或从别的会话切过来的一瞬间，
+      // 可能还留着上一次的值（投影是异步推送的）。如果让它优先，
+      // 就会出现"打开 xxxx-dou-bao 的 OpenIDEA，里面却是上一个项目的 V4.8.2"。
+      //
+      // 投影只在会话自己没记 cwd 时兜底（agent 中途切过目录的场景它更准）。
+      return listed || projected || '';
     }
 
     const PLACEHOLDER_STYLE = {
@@ -110,8 +118,18 @@ window.__ModuleLoader__.load({
         return h('div', { style: PLACEHOLDER_STYLE }, 'OpenIDEA 正在等待当前会话的工作区…');
       }
 
+      // 标签由工作区路径唯一确定：同一工作区重开仍是同一个标签，
+      // 于是 IDE 复用已打开的项目（保住索引与语言服务），换工作区则是新窗口。
       const label = workspaceLabel(cwd);
       const src = BASE_URL + '?window=' + encodeURIComponent(label) + '&project=' + encodeURIComponent(cwd);
+
+      // [261207-6jwc4v] 诊断：确认 iframe 拿到的确实是"当前会话"的工作区。
+      // 如果 sessionId 是旧的（tab 复用时），src 会指向上一个项目的目录。
+      console.log('[dsh-openidea] render iframe ' + JSON.stringify({
+        sessionId: props.sessionId,
+        cwd,
+        label,
+      }));
 
       return h('iframe', {
         key: label,

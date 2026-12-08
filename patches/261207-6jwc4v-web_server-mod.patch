@@ -1,19 +1,22 @@
-# [261207-6jwc4v] 给 openidea-server --web 补上 PluginHost
-#
-# 用途：桌面版（src-tauri）会在启动时构造 PluginHost 并接到 Host 上，
-# 而 openidea-server --web 这条路径上完全没有这一步，导致 WASM 插件在 web 模式下
-# 根本不加载、[[contributes.menus]] 等扩展点全部失效。
-#
-# 这个补丁只做接线：同一个插件目录（data/plugins）、与桌面版一致的语言/运行/市场挂载，
-# 不改任何业务逻辑。改动范围仅 crates/ide-host/src/web_server/mod.rs 的 start()。
-#
-# 需求档案：docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
-# 应用方式：node scripts/apply-patches.mjs（或在 openidea/ 下 git apply）
-﻿diff --git a/crates/ide-host/src/web_server/mod.rs b/crates/ide-host/src/web_server/mod.rs
-index 23bfbfd..f65f56b 100644
+# [261207-6jwc4v] 自动导出，勿手改。
+# 来源：openidea/ 的本地改动，由 scripts/export-patch.mjs 生成。
+# 应用：node scripts/apply-patches.mjs（或在 openidea/ 下 git apply）
+# 档案：docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+diff --git a/crates/ide-host/src/web_server/mod.rs b/crates/ide-host/src/web_server/mod.rs
+index 23bfbfd..8213b40 100644
 --- a/crates/ide-host/src/web_server/mod.rs
 +++ b/crates/ide-host/src/web_server/mod.rs
-@@ -245,6 +245,8 @@ pub async fn start(config: WebServerConfig, base: PathBuf) -> IdeResult<RunningW
+@@ -209,6 +209,9 @@ impl EventSink for HubSink {
+ 
+ struct ServerState {
+     host: Arc<Host>,
++    // [261207-6jwc4v] 必须由 ServerState 持有：Host 里存的是 Arc::downgrade 的弱引用，
++    // 这里一旦没人强引用，plugin_host() 就永远返回 None，plugin_list 只能回空。
++    plugin_host: Arc<crate::plugins::PluginHost>,
+     dispatcher: Dispatcher,
+     shell: Arc<WebShellState>,
+     hub: Arc<WebEventHub>,
+@@ -245,6 +248,8 @@ pub async fn start(config: WebServerConfig, base: PathBuf) -> IdeResult<RunningW
  
      let hub = Arc::new(WebEventHub::default());
      let sink_hub = hub.clone();
@@ -22,7 +25,7 @@ index 23bfbfd..f65f56b 100644
      let host = Arc::new(Host::new(HostConfig {
          config_dir: config_dir.clone(),
          local_data_dir: data_dir.clone(),
-@@ -274,6 +276,28 @@ pub async fn start(config: WebServerConfig, base: PathBuf) -> IdeResult<RunningW
+@@ -274,6 +279,39 @@ pub async fn start(config: WebServerConfig, base: PathBuf) -> IdeResult<RunningW
          tracing::warn!("cannot trust {}: {e}", root.display());
      }
  
@@ -45,9 +48,28 @@ index 23bfbfd..f65f56b 100644
 +    plugin_host.set_workspace(Some(Arc::new(crate::plugins::HostWorkspace(Arc::downgrade(&host)))));
 +    plugin_host.set_default_market_url(Some(crate::plugins::OFFICIAL_MARKET_INDEX.into()));
 +    plugin_host.use_credential_store();
++    // 与 remote_host.rs 一致：插件只在用户信任的项目里生效。
++    {
++        let trust = Arc::downgrade(&host);
++        plugin_host.set_project_policy(Arc::new(move |root| {
++            trust.upgrade().is_some_and(|h| h.trust.trusted(root).unwrap_or(false))
++        }));
++    }
 +    crate::plugins::set_editor_providers(Some(&plugin_host));
 +    plugin_host.load_all();
++    // [261207-6jwc4v] 必须调这个：插件若以 on-startup-finished 激活（或依赖它），
++    // 不调则 startup_finished 一直是 false，插件永远停在 Inactive，菜单项不会出现。
++    // 桌面版在 src-tauri 与 remote_host.rs 里都调了这一步。
++    plugin_host.startup_finished();
 +
      let shell = Arc::new(WebShellState::new(&config_dir, default_project, config.trust_project));
      let mut dispatcher = Dispatcher::standard();
      dispatcher.add(SYNC_COMMAND, crate::catalogue::TrustClass::Trusted, move |c| {
+@@ -293,6 +331,7 @@ pub async fn start(config: WebServerConfig, base: PathBuf) -> IdeResult<RunningW
+ 
+     let state = Arc::new(ServerState {
+         host: host.clone(),
++        plugin_host,
+         dispatcher,
+         shell,
+         hub,

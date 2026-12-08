@@ -1,0 +1,24 @@
+# [261207-6jwc4v] 自动导出，勿手改。
+# 来源：openidea/ 的本地改动，由 scripts/export-patch.mjs 生成。
+# 应用：node scripts/apply-patches.mjs（或在 openidea/ 下 git apply）
+# 档案：docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+diff --git a/src/platform/webBridge.ts b/src/platform/webBridge.ts
+index ecacf30..b1e0273 100644
+--- a/src/platform/webBridge.ts
++++ b/src/platform/webBridge.ts
+@@ -416,7 +416,14 @@ export async function initWebRuntime(): Promise<boolean> {
+           JSON.stringify({
+             type: "hello",
+             window: windowLabel,
+-            ...(isInitial && requestedProject ? { project: requestedProject } : {}),
++            // [261207-6jwc4v] 每次连接都带上 project，不只在首次。
++            //
++            // 上游原来只在 isInitial 时带：它假设"重连 = 同一个页面 = 项目没变"，
++            // 服务端因此沿用该窗口已有的项目。但嵌入方（dsh）换会话时，同一个
++            // window 可能指向另一个工作区，页面重载后若不带 project，服务端就会
++            // 继续用旧项目 —— 表现为"打开 A 项目的标签页，里面还是上一个项目"。
++            // 带上 project 是幂等的：同一个项目时服务端本来就复用它。
++            ...(requestedProject ? { project: requestedProject } : {}),
+           }),
+         );
+       });

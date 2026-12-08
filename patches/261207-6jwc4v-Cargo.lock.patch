@@ -1,0 +1,17 @@
+# [261207-6jwc4v] 自动导出，勿手改。
+# 来源：openidea/ 的本地改动，由 scripts/export-patch.mjs 生成。
+# 应用：node scripts/apply-patches.mjs（或在 openidea/ 下 git apply）
+# 档案：docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+diff --git a/Cargo.lock b/Cargo.lock
+index 5a81a98..3a1063e 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -846,8 +846,6 @@ dependencies = [
+ [[package]]
+ name = "cc"
+ version = "1.9.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "877bf67ac8e52449eb2f9e98a344ea163beb70dd1f9eebe3cc5357dcfeaee4df"
+ dependencies = [
+  "find-msvc-tools",
+  "jobserver",

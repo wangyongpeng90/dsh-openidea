@@ -264,3 +264,79 @@ WASM 插件连 `ws://127.0.0.1:3081?role=openidea` 握手失败。
    `~/.openidea/`（同一个 exe 拷到 `%TEMP%` 启动则零错误）。部署时应把 exe 放到正常位置。
 6. **dsh 侧插件新增文件必须同步** —— 新增 `cite-queue.js` 没复制到安装目录，
    导致 import 失败、整个插件被 dsh 跳过（侧边栏按钮和端口全没了）。
+
+## 分发与跨平台方案（2026-12-08 调研结论）
+
+### 核心结论
+
+**openidea-server 必须由我们自己编译并分发**，原因：
+
+1. 我们需要 patch（web 模式加载插件、plugin_list 接真实数据、信任继承），
+   官方发布的 `openidea-server` 没有这些改动，装上去插件不会出现。
+2. 官方**没有** npm 分发：上游 `package.json` 是 `private: true`；
+   npm 上 `openidea` / `openidea-server` / `@openidea/cli` 全部 NOT FOUND（2026-12-08 实测）。
+
+### 体积数据（实测）
+
+| 项 | 大小 |
+|----|------|
+| `openidea-server.exe`（release，thin LTO，strip debuginfo） | **200 MB** |
+| 同文件 gzip 压缩后 | **59 MB** |
+| npm 单包上限（压缩后） | 100 MB |
+
+59 MB < 100 MB，**方案可行**。
+
+### 选定方案：npm 平台分包（esbuild 式）
+
+```
+npm install dsh-openidea
+  ├─ 主包 dsh-openidea（约 50 MB，跨平台通用）
+  │    ├─ dist/              JS：插件 host 半边
+  │    ├─ bridge-dist/       JS：bridge 服务
+  │    ├─ client.js          JS：插件 client 半边
+  │    ├─ web/               OpenIDEA 前端资源（HTML/JS/CSS，跨平台通用）
+  │    └─ openidea-plugin/   WASM 插件（跨平台通用）
+  │
+  └─ optionalDependencies（npm 按 os/cpu 只装一个）
+       ├─ dsh-openidea-server-win32-x64    59 MB
+       ├─ dsh-openidea-server-darwin-arm64 约 55 MB
+       ├─ dsh-openidea-server-darwin-x64
+       ├─ dsh-openidea-server-linux-x64
+       └─ dsh-openidea-server-linux-arm64
+```
+
+**用户总下载量约 110 MB**（主包 50 + 平台包 59）。
+
+### 为什么选它
+
+- 走 npm registry：**国内镜像（淘宝源）同步，不受 GitHub 不可达影响**
+- npm 就是 CDN，不用自己托管
+- 装完即用，无二次下载
+- 只下当前平台的二进制
+- 与 esbuild / swc / rollup 同类做法，生态成熟
+
+### 被否决的方案
+
+| 方案 | 否决原因 |
+|------|---------|
+| 全部打进一个 npm 包 | 200 MB 原始体积，压缩后 59 MB × 6 平台不可行 |
+| 首次运行时从 GitHub Releases 下载 | 大陆用户可能连不上 GitHub |
+| 复用用户已装的 OpenIDEA 桌面版 | 要求用户先装 IDE；且桌面版不一定带 `openidea-server` |
+| 依赖官方 npm 包 | 官方不发布 npm（实测 NOT FOUND） |
+| 插件放目录自动识别（不打包） | 桌面版成立，**web 模式不加载插件**，正是需要 patch 的点 |
+
+### 待解决
+
+1. **CI**：GitHub Actions 三平台（建议矩阵对齐上游 `release-build.yml` 的 6 个 target：
+   macOS arm64/x64、Linux x64/arm64、Windows arm64/x64）。流程：
+   `checkout → submodule → git apply patches/* → cargo build -p ide-host --bin openidea-server → 打包`。
+2. **前端 dist/ 的位置**：放主包（跨平台通用），通过 `--web-dir` 指向。
+3. **patch 维护成本**：上游每次升级都要重新对齐；因此 patch 必须保持最小。
+4. **长期方向**：推动上游接受「web 模式应加载插件」这类改动，最终可能只剩 WASM 插件、无需 server patch。
+
+### 实施顺序（建议）
+
+1. 先把当前 Windows 版本固化：导出 patch、验证能干净应用、跑通测试
+2. 搭 GitHub Actions 骨架，先只出 Windows x64
+3. 结构改成主包 + optionalDependencies，验证 `npm install` 后开箱可用
+4. 逐步加 macOS / Linux 平台

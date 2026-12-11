@@ -1,6 +1,6 @@
 {
   "name": "dsh-openidea",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "OpenIDEA integration plugin for DeepSeek Harness — launch OpenIDEA and bridge it with your dsh agent via WebSocket.",
   "type": "module",
   "main": "dist/index.js",
@@ -17,7 +17,8 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsx watch src/index.ts",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "prepack": "npm run build"
   },
   "keywords": [
     "dsh",
@@ -34,7 +35,7 @@
     "name": "wangyongpeng90",
     "url": "https://github.com/wangyongpeng90"
   },
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "homepage": "https://github.com/wangyongpeng90/dsh-openidea#readme",
   "repository": {
     "type": "git",

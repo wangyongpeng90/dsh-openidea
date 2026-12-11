@@ -5,6 +5,7 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "icon": "./icon.png",
   "files": [
     "dist",
     "bridge-dist",
@@ -12,7 +13,8 @@
     "cordis.yml",
     "README.md",
     "LICENSE",
-    "client.js"
+    "client.js",
+    "icon.png"
   ],
   "scripts": {
     "build": "tsc",

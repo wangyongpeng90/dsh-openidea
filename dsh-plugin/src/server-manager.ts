@@ -6,7 +6,8 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { get } from 'node:http';
 
 export interface ServerManagerOptions {
@@ -26,22 +27,42 @@ export type ServerStatus =
   | { state: 'error'; error: Error };
 
 /**
- * 探测 openidea-server.exe
- * 
+ * 可执行文件与前端资源的落地目录（用户数据目录下）。
+ *
+ * [261207-6jwc4v] 为什么不放在仓库里：server 会往 `~/.openidea/` 写信任记录、
+ * 索引缓存、最近项目。当 exe 位于某些受管控的源码目录（例如带有
+ * `Everyone: Deny DeleteSubdirectoriesAndFiles` ACL 的目录树）时，进程写这些
+ * 文件会一律得到 `os error 5 拒绝访问` —— 表现就是「点了信任项目没反应」、
+ * 「索引缓存每次重建」。放到用户数据目录后一切正常。
+ */
+export function serverInstallDir(): string {
+  const base = process.env.DSH_HOME || join(homedir(), '.dsh');
+  return join(base, 'openidea-bin');
+}
+
+/**
+ * 探测 openidea-server 可执行文件
+ *
  * 优先顺序：
- * 1. 显式指定（DSH_OPENIDEA_SERVER_EXE 环境变量）
- * 2. 项目构建产物 target/release/openidea-server.exe
+ * 1. 显式指定（参数）
+ * 2. DSH_OPENIDEA_SERVER_EXE 环境变量
+ * 3. 用户数据目录 ~/.dsh/openidea-bin/（安装落点，见 serverInstallDir）
+ * 4. 项目构建产物（开发时用：debug 优先于 release，debug 迭代快）
  */
 export function findServerExe(explicitPath?: string): string | null {
   const exeName = process.platform === 'win32' ? 'openidea-server.exe' : 'openidea-server';
-  
+
   const candidates: string[] = [];
-  
+
   if (explicitPath) candidates.push(explicitPath);
   if (process.env.DSH_OPENIDEA_SERVER_EXE) candidates.push(process.env.DSH_OPENIDEA_SERVER_EXE);
-  
-  // 项目构建产物（我们在编译时用的目录）
+
+  // 安装落点优先：能跑起来的一定是可写数据目录的那份。
+  candidates.push(join(serverInstallDir(), exeName));
+
+  // 开发时直接指向构建产物。
   const repoRoot = resolve(process.cwd(), '..');
+  candidates.push(resolve(repoRoot, 'openidea', 'target', 'debug', exeName));
   candidates.push(resolve(repoRoot, 'openidea', 'target', 'release', exeName));
   candidates.push(resolve(repoRoot, 'openidea', 'src-tauri', 'target', 'release', exeName));
   candidates.push(resolve(repoRoot, 'openidea-bin', exeName));

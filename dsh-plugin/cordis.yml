@@ -1,13 +1,13 @@
-# OpenIDEA plugin for DeepSeek Harness
-# 
-# In your dsh profile (e.g., ~/.dsh/profiles/web/cordis.patch.yml), add:
-#   - insert:
-#       - id: openidea
-#         name: 'file:///C:/d/SourceCode/2027/dsh-openidea/dsh-plugin/src/index.ts'
+# 本文件是说明文档，不是配置入口。
+# DSH 加载本插件的实际入口是 cordis.patch.yml（见 package.json 的 dsh.bundle.patch）。
 #
-# Or in npm package mode:
-#   - insert:
-#       - id: openidea
-#         name: '@dsh-openidea/plugin'
-
-# This file is the manifest. The actual plugin code is in src/index.ts
+# 两种加载方式：
+#
+#   方式 A（推荐）：通过 DSH 界面「插件 > 添加插件」，输入本目录绝对路径：
+#     C:\d\SourceCode\2027\dsh-openidea\dsh-plugin
+#
+#   方式 B（手动）：在 profile 的 cordis.patch.yml 里加：
+#     - insert:
+#         - id: openidea
+#           name: dsh-openidea
+#     然后 pnpm install dsh-openidea

@@ -1,0 +1,128 @@
+name: Build openidea-server
+
+# [261207-6jwc4v] 分发流程的第一步：在打 tag 时构建 6 个平台的 openidea-server，
+# 并把压缩产物上传到 GitHub Release。npm 发布（打成平台包）留到构建稳定后再加。
+#
+# 触发：推送 v* 标签（如 v0.2.0）。
+# 上游基线：固定 v0.1.57 —— 我们的 patch 基于这个版本，固定它保证 patch 能干净应用。
+#
+# 平台：6 个，对齐上游 release-build 矩阵，并补上上游 server job 没有的 Windows。
+#   上游 server 只做 Linux×2 + macOS×2（远程开发场景），我们额外加 Windows×2。
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  # 上游基线，固定。patch 基于此版本。
+  UPSTREAM_TAG: v0.1.57
+
+jobs:
+  # 先创建一个 draft release，构建 job 把产物上传进去。
+  release:
+    name: Create release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # [261207-6jwc4v] 不加 --verify-tag：tag 推送与工作流启动之间有竞态，
+          # 刚推的 tag 可能尚未被 API 完全可见，--verify-tag 会因此误报失败。
+          # 先查是否已存在（上次失败可能留下半截 release），存在则跳过，否则创建。
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "Release ${GITHUB_REF_NAME} already exists, skipping creation"
+          else
+            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --draft
+          fi
+
+  # 6 平台并行构建。
+  build:
+    name: Server (${{ matrix.name }})
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: win32-x64,    runner: windows-latest,  target: x86_64-pc-windows-msvc,    os: win32,  arch: x64 }
+          - { name: win32-arm64,  runner: windows-11-arm, target: aarch64-pc-windows-msvc,   os: win32,  arch: arm64 }
+          - { name: linux-x64,    runner: ubuntu-22.04,   target: x86_64-unknown-linux-musl, os: linux,  arch: x64 }
+          - { name: linux-arm64,  runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, os: linux, arch: arm64 }
+          - { name: darwin-arm64, runner: macos-latest,   target: aarch64-apple-darwin,      os: darwin, arch: arm64 }
+          - { name: darwin-x64,   runner: macos-latest,   target: x86_64-apple-darwin,       os: darwin, arch: x64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Pin submodule to ${{ env.UPSTREAM_TAG }}
+        # 显式固定上游版本，避免依赖 submodule gitlink 的偶然状态。
+        run: |
+          git -C openidea fetch --depth=1 origin "${{ env.UPSTREAM_TAG }}"
+          git -C openidea checkout "${{ env.UPSTREAM_TAG }}"
+
+      - name: Apply patches
+        # 把主仓库 patches/ 下的改动打到干净的上游代码上。
+        run: |
+          for p in patches/*.patch; do
+            echo "applying $p"
+            git -C openidea apply --check "$p" || { echo "patch $p failed check"; exit 1; }
+            git -C openidea apply "$p"
+          done
+
+      - name: Copy vendor cc-rs
+        # vendor/cc-1.9.0-outfix 在主仓库，Cargo.toml 的 [patch.crates-io] 指向它。
+        # 本地用 junction 指向，CI 上直接复制。
+        shell: bash
+        run: |
+          mkdir -p openidea/vendor
+          cp -r vendor/cc-1.9.0-outfix openidea/vendor/
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install musl tools
+        if: matrix.os == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+        shell: bash
+        run: |
+          # musl-tools 只提供 musl-gcc；cc-rs 会找 <arch>-linux-musl-gcc，
+          # 上游做法是显式指定 CC 环境变量。
+          if [ "${RUNNER_OS}" = Linux ]; then
+            export CC_${TARGET//-/_}=musl-gcc
+          fi
+          cargo build --release --locked -p ide-host --bin openidea-server --target "$TARGET"
+
+      - name: Package and upload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ASSET: openidea-server-${{ matrix.os }}-${{ matrix.arch }}.gz
+        shell: bash
+        run: |
+          TARGET=${{ matrix.target }}
+          # Windows 产物带 .exe，其余不带。
+          if [ "${{ matrix.os }}" = win32 ]; then
+            SRC="target/$TARGET/release/openidea-server.exe"
+          else
+            SRC="target/$TARGET/release/openidea-server"
+          fi
+          gzip -9 -c "$SRC" > "$ASSET"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$ASSET" > "$ASSET.sha256"
+          else
+            shasum -a 256 "$ASSET" > "$ASSET.sha256"
+          fi
+          gh release upload "${GITHUB_REF_NAME}" "$ASSET" "$ASSET.sha256" --clobber

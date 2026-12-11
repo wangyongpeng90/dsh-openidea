@@ -56,7 +56,15 @@ export function getBridgeUrl(): string {
 }
 
 /** 所有配置 */
+export function getServerPort(): number {
+  const envPort = process.env.DSH_OPENIDEA_SERVER_PORT;
+  if (envPort) return parseInt(envPort, 10);
+  return 18080;
+}
+
 export interface OpenideaPluginConfig {
+  serverPort: number;
+  serverExe: string;
   openideaExe: string;
   bridgePort: number;
   autoStartBridge: boolean;
@@ -70,5 +78,8 @@ export function getConfig(): OpenideaPluginConfig {
     bridgePort: getBridgePort(),
     autoStartBridge: getAutoStartBridge(),
     autoOpenProject: getAutoOpenProject(),
+    serverPort: getServerPort(),
+    serverExe: process.env.DSH_OPENIDEA_SERVER_EXE ?? '',
   };
 }
+

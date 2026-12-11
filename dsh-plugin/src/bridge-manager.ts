@@ -1,9 +1,10 @@
 /**
  * Bridge Server 进程管理
  * 
- * - 自动启动 bridge server（如果 autoStartBridge=true）
- * - 健康检查（ping 端口）
- * - 清理子进程（插件卸载时）
+ * 路径探测优先级（支持两种运行环境）：
+ *   A. 插件自带：<plugin-root>/bridge-dist/index.js（已构建，直接跑）
+ *   B. 开发环境：<repo>/bridge/dist/index.js（已构建）
+ *   C. 开发环境：<repo>/bridge/src/index.ts（需 tsx）
  */
 
 import { spawn, ChildProcess } from 'node:child_process';
@@ -14,13 +15,9 @@ import { getBridgePort, getAutoStartBridge } from './config.js';
 import { WebSocket } from 'ws';
 
 export interface BridgeManagerOptions {
-  /** 自动启动？默认 true */
   autoStart?: boolean;
-  /** bridge server 端口，默认 3081 */
   port?: number;
-  /** bridge 启动超时（毫秒），默认 10000 */
   startupTimeout?: number;
-  /** bridge 源码根目录（默认为本文件上两级的 ../../bridge） */
   bridgeDir?: string;
 }
 
@@ -31,41 +28,64 @@ export type BridgeStatus =
   | { state: 'external'; port: number; startedAt: number }
   | { state: 'error'; error: Error };
 
-/** 探测 bridge 目录（are we inside dsh-plugin/src/ ?） */
-function detectBridgeDir(): string {
-  try {
-    const here = dirname(fileURLToPath(import.meta.url));
-    // 从 src/bridge-manager.ts → 上两级 → 项目根 → bridge
-    const candidates = [
-      resolve(here, '..', '..', 'bridge'),
-      resolve(here, '..', 'bridge'),
-      resolve(process.cwd(), 'bridge'),
-    ];
-    for (const c of candidates) {
-      if (existsSync(c)) return c;
+interface BridgeEntry {
+  /** 启动命令的文件 */
+  entry: string;
+  /** 是否需要 tsx 加载 .ts */
+  needsTsx: boolean;
+  /** 工作目录 */
+  cwd: string;
+}
+
+/**
+ * 探测 bridge 入口文件
+ * 
+ * 在 dist/ 下运行时，import.meta.url 是 .../plugin/dist/bridge-manager.js，
+ * 所以 <plugin-root> = dirname(dirname(url)) = .../plugin
+ */
+function detectBridgeEntry(): BridgeEntry | null {
+  const here = dirname(fileURLToPath(import.meta.url)); // .../plugin/dist
+  const pluginRoot = resolve(here, '..');               // .../plugin
+  const repoRoot = resolve(pluginRoot, '..');            // 开发环境的仓库根
+
+  const candidates: BridgeEntry[] = [
+    // A. 插件自带（打包版）
+    { entry: resolve(pluginRoot, 'bridge-dist', 'index.js'), needsTsx: false, cwd: resolve(pluginRoot, 'bridge-dist') },
+    // B. 开发环境：已构建
+    { entry: resolve(repoRoot, 'bridge', 'dist', 'index.js'), needsTsx: false, cwd: resolve(repoRoot, 'bridge') },
+    // C. 开发环境：源码
+    { entry: resolve(repoRoot, 'bridge', 'src', 'index.ts'), needsTsx: true, cwd: resolve(repoRoot, 'bridge') },
+    // D. 从当前工作目录
+    { entry: resolve(process.cwd(), 'bridge', 'dist', 'index.js'), needsTsx: false, cwd: resolve(process.cwd(), 'bridge') },
+  ];
+
+  for (const c of candidates) {
+    try {
+      if (existsSync(c.entry)) return c;
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
   }
-  return resolve(process.cwd(), 'bridge');
+  return null;
 }
 
 export class BridgeManager {
   private child: ChildProcess | null = null;
   private status: BridgeStatus = { state: 'stopped' };
-  private options: Required<BridgeManagerOptions>;
+  private options: Required<Omit<BridgeManagerOptions, 'bridgeDir'>> & { bridgeDir?: string };
 
   constructor(opts: BridgeManagerOptions = {}) {
     this.options = {
       autoStart: opts.autoStart ?? getAutoStartBridge(),
       port: opts.port ?? getBridgePort(),
       startupTimeout: opts.startupTimeout ?? 10000,
-      bridgeDir: opts.bridgeDir ?? detectBridgeDir(),
+      bridgeDir: opts.bridgeDir,
     };
   }
 
-  get bridgeDir(): string {
-    return this.options.bridgeDir;
+  /** 探测得到的入口（诊断用） */
+  getEntryInfo(): BridgeEntry | null {
+    return detectBridgeEntry();
   }
 
   async start(): Promise<void> {
@@ -75,71 +95,72 @@ export class BridgeManager {
 
     const port = this.options.port;
     this.status = { state: 'starting', startedAt: Date.now() };
-    console.log(`[bridge-manager] Starting bridge on port ${port} (dir=${this.options.bridgeDir})...`);
+    console.log('[bridge-manager] Starting bridge on port ' + port + '...');
 
     try {
-      // 先检查端口是否已开（可能是外部已经启动）
+      // 1. 已存在外部 bridge？
       if (await this.ping(port)) {
-        console.log(`[bridge-manager] Bridge already running on port ${port} (external)`);
+        console.log('[bridge-manager] Bridge already running on port ' + port + ' (external)');
         this.status = { state: 'external', port, startedAt: Date.now() };
         return;
       }
 
-      // 用 process.execPath（当前 node 可执行文件）避免 PATH 问题
+      // 2. 探测入口
+      const info = detectBridgeEntry();
+      if (!info) {
+        throw new Error(
+          'Bridge entry not found. Expected one of: ' +
+          '<plugin>/bridge-dist/index.js, <repo>/bridge/dist/index.js, <repo>/bridge/src/index.ts'
+        );
+      }
+
+      console.log('[bridge-manager] Using entry: ' + info.entry + ' (tsx=' + info.needsTsx + ')');
+
+      // 3. spawn
       const nodeExe = process.execPath;
-      const bridgeDir = this.options.bridgeDir;
-
-      // 优先用已构建的 dist/index.js；否则用 tsx 跑 src/index.ts
-      const distEntry = resolve(bridgeDir, 'dist', 'index.js');
-      const srcEntry = resolve(bridgeDir, 'src', 'index.ts');
-      const useDist = existsSync(distEntry);
-      const entry = useDist ? distEntry : srcEntry;
-      const args = useDist
-        ? [entry]
-        : ['--import', 'tsx', entry];
-
-      console.log(`[bridge-manager] Spawning: ${nodeExe} ${args.join(' ')}`);
+      const args = info.needsTsx
+        ? ['--import', 'tsx', info.entry]
+        : [info.entry];
 
       this.child = spawn(nodeExe, args, {
-        cwd: bridgeDir,
+        cwd: info.cwd,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ...process.env,
           BRIDGE_PORT: String(port),
         },
-        // Windows 上配合 execPath 一般无需 shell，但如果 entry 路径含空格才需要
       });
 
       const pid = this.child.pid!;
-      this.child.stdout?.on('data', (d) => console.log(`[bridge:${pid}] ${d.toString().trim()}`));
-      this.child.stderr?.on('data', (d) => console.error(`[bridge:${pid}] ${d.toString().trim()}`));
+      this.child.stdout?.on('data', (d) => console.log('[bridge:' + pid + '] ' + d.toString().trim()));
+      this.child.stderr?.on('data', (d) => console.error('[bridge:' + pid + '] ' + d.toString().trim()));
 
-      this.child.on('error', (err) => {
-        console.error(`[bridge-manager] Child error: ${err.message}`);
+      this.child.on('error', (err: Error) => {
+        console.error('[bridge-manager] Child error: ' + err.message);
         this.status = { state: 'error', error: err };
       });
 
-      this.child.on('close', (code, signal) => {
-        console.log(`[bridge-manager] Child exited (code=${code}, signal=${signal})`);
+      this.child.on('close', (code: number | null, signal: string | null) => {
+        console.log('[bridge-manager] Child exited (code=' + code + ', signal=' + signal + ')');
         this.child = null;
         if (this.status.state === 'running') {
           this.status = { state: 'stopped' };
         }
       });
 
-      // 等待就绪
+      // 4. 等就绪
       const t0 = Date.now();
       while (Date.now() - t0 < this.options.startupTimeout) {
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise<void>((r) => setTimeout(r, 400));
         if (await this.ping(port)) {
           this.status = { state: 'running', pid, port, startedAt: Date.now() };
-          console.log(`[bridge-manager] Bridge ready (pid=${pid}, port=${port})`);
+          console.log('[bridge-manager] Bridge ready (pid=' + pid + ', port=' + port + ')');
           return;
         }
       }
 
       this.stop();
-      throw new Error(`Bridge failed to start within ${this.options.startupTimeout}ms`);
+      throw new Error('Bridge failed to start within ' + this.options.startupTimeout + 'ms');
     } catch (error) {
       this.status = { state: 'error', error: error as Error };
       throw error;
@@ -148,12 +169,8 @@ export class BridgeManager {
 
   stop(): void {
     if (this.child) {
-      console.log(`[bridge-manager] Stopping bridge (pid=${this.child.pid})`);
-      try {
-        this.child.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
+      console.log('[bridge-manager] Stopping bridge (pid=' + this.child.pid + ')');
+      try { this.child.kill('SIGTERM'); } catch { /* ignore */ }
       this.child = null;
     }
     if (this.status.state === 'running' || this.status.state === 'starting') {
@@ -162,22 +179,21 @@ export class BridgeManager {
   }
 
   private async ping(port: number): Promise<boolean> {
-    return new Promise((resolve_) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${port}/?role=dsh`);
+    return new Promise<boolean>((res) => {
+      const ws = new WebSocket('ws://127.0.0.1:' + port + '/?role=dsh');
       const to = setTimeout(() => {
         ws.removeAllListeners();
-        try { ws.terminate(); } catch {}
-        resolve_(false);
+        try { ws.terminate(); } catch { /* ignore */ }
+        res(false);
       }, 2000);
-
       ws.on('open', () => {
         clearTimeout(to);
-        try { ws.close(); } catch {}
-        resolve_(true);
+        try { ws.close(); } catch { /* ignore */ }
+        res(true);
       });
       ws.on('error', () => {
         clearTimeout(to);
-        resolve_(false);
+        res(false);
       });
     });
   }
@@ -191,7 +207,7 @@ export class BridgeManager {
   }
 
   getBridgeUrl(): string {
-    return `ws://127.0.0.1:${this.options.port}`;
+    return 'ws://127.0.0.1:' + this.options.port;
   }
 
   dispose(): void {

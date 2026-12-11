@@ -1,0 +1,5 @@
+# DSH plugin patch — describes what this package inserts into the cordis tree.
+# The id 'openidea' matches dist/index.js's export const name.
+- insert:
+    - id: openidea
+      name: dsh-openidea

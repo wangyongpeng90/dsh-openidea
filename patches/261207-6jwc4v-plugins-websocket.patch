@@ -1,0 +1,19 @@
+# [261207-6jwc4v] 自动导出，勿手改。
+# 来源：openidea/ 的本地改动，由 scripts/export-patch.mjs 生成。
+# 应用：node scripts/apply-patches.mjs（或在 openidea/ 下 git apply）
+# 档案：docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+diff --git a/crates/ide-host/src/plugins/websocket.rs b/crates/ide-host/src/plugins/websocket.rs
+index af5aec2..2fe4214 100644
+--- a/crates/ide-host/src/plugins/websocket.rs
++++ b/crates/ide-host/src/plugins/websocket.rs
+@@ -141,7 +141,9 @@ impl WebSocketHub {
+                     .map_err(|error| format!("WebSocket connection failed: {}", error.message))?;
+                 client_async_tls_with_config(request, stream, Some(config), Some(tls))
+                     .await
+-                    .map_err(|_| "WebSocket connection failed".to_owned())
++                    // [261207-6jwc4v] 带上握手失败的真实原因：原来只有一句干巴巴的
++                    // "WebSocket connection failed"，插件侧完全无法定位问题。
++                    .map_err(|error| format!("WebSocket handshake failed: {error}"))
+             })
+             .await
+             .map_err(|_| ConnectError::Failed("WebSocket connection timed out".into()))?

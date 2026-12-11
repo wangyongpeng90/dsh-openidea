@@ -97,6 +97,61 @@ pnpm build && node scripts/apply-patches.mjs
 **提交前必做**：typecheck + 单元测试 + 补丁可应用，**全绿**。
 **改了 IPC / 协议 / 桥接行为 → 必须实际跑一次 `bridge/tests/test-dual.mjs` 验证。**
 
+### ★★ 改 openidea 的 Rust：别用 release，用 debug
+
+`cargo build --release` 编一次 **30 分钟**，日常开发绝对不要用。
+debug 增量编译只要 **约 64 秒**，`cargo check` 只要 **2 秒**。
+
+**三段式，按顺序用：**
+
+```powershell
+# 1. 改完先确认没写错（秒级）
+cargo check -p ide-host --bin openidea-server
+
+# 2. 逻辑对了，构建能跑的版本（约 64 秒）
+#    必须用带 VS 环境的脚本，否则 cl.exe 找不到头文件
+powershell -NoProfile -ExecutionPolicy Bypass -File "_rust-setup\build-with-vsenv.ps1"
+
+# 3. 只在发布时用 release（30 分钟）
+cargo build --release --bin openidea-server
+```
+
+**为什么必须用那个脚本**（直接 `cargo build` 会失败）：
+
+这个 shell 里没有 Visual Studio 的环境变量（`INCLUDE` 为空），
+`cl.exe` 找不到标准头文件。脚本会先调 `vcvars64.bat` 导入环境，
+再设置三个关键变量：
+
+| 变量 | 值 | 作用 |
+|------|-----|------|
+| `AWS_LC_SYS_C_STD` | `11` | aws-lc 在 MSVC 下默认不加 `-std:c11`，导致 `alignas` 展开失败 |
+| `CFLAGS` | `-std:c11` | 同上，作用于所有 C 依赖 |
+| `TEMP` / `TMP` | `_rust-setup/tmp` | 默认 TEMP 在 McAfee 实时扫描下，`lib.exe` 建链接临时文件会 `LNK1104`，归档只写出 0.4 MB 就断 |
+
+**构建产物位置**：
+
+| 配置 | 路径 | 大小 |
+|------|------|------|
+| debug | `openidea/target/debug/openidea-server.exe` | 255 MB |
+| release | `openidea/target/release/openidea-server.exe` | 200 MB |
+
+**健康检查**：`target/debug/build/aws-lc-sys/**/libaws_lc_0_47_0_crypto.a`
+正常约 **7 MB**。如果只有几百 KB，说明归档中断了，删掉
+`target/debug/build/aws-lc-sys` 和对应 `.fingerprint` 再重编。
+
+### 已知的构建坑（都已在 `vendor/` 与脚本里绕过）
+
+1. **cc-rs 1.9.0 与 MSVC 14.44 不兼容**：它给 `lib.exe` 传 `-out:`，新版只认 `/OUT:`。
+   本地 fork 在 `openidea/vendor/cc-1.9.0-outfix/`，通过 `[patch.crates-io]` 生效。
+2. 该 fork 还修了「目标库已存在时重复传库名」——MSVC 会把它当输入文件，报 `LNK1104`。
+3. 这两个问题会连锁：失败一次留下残缺的 `.a`，下次构建必然再踩，所以**修完要清缓存**。
+
+### Windows PowerShell 5.1 编码陷阱
+
+**永远不要用 `Set-Content -Encoding utf8` 改中文文件**：PS 5.1 会按 GBK 读、UTF-8 写，
+中文注释全部变乱码，还加 BOM。改文件用编辑器工具或
+`[IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false))`。
+
 ## 八、★ 建档方案（需求档案规范）
 
 ### 触发时机
@@ -144,6 +199,35 @@ node scripts/new-requirement.mjs <slug> "<Title>" [type]
 - **实施步骤**：可勾选的 checklist
 - **验证方式**：怎么证明做完了
 - **风险与决策记录**：边做边追加
+
+### ★ 代码注释必须标明档案
+
+**凡是需求档案涉及的代码，关键位置必须写明档案 ID**，让后来的人（和 AI）从代码能追溯回决策。
+
+格式统一为：
+
+```ts
+// [<id>] <一句话说明这段代码为什么这样写 / 它属于哪个需求>
+```
+
+例：
+
+```ts
+// [261207-6jwc4v] 连接不随项目关闭而断，所以整个 IDE 进程只用一条 WebSocket。
+const socket = await connect(BRIDGE_URL)
+
+// [261207-6jwc4v] 插到草稿末尾而不是光标处：用户此时焦点在 IDE 里，
+// dsh 输入框的光标是陈旧值，按光标插会插到用户没注意的地方。
+insertAtEnd(reference)
+```
+
+要求：
+
+- **标在"为什么"，不是"是什么"** —— 代码已经说明做了什么，注释要说清决策背景与档案里的哪一条对应
+- **文件头**：新建文件在顶部注释里写明所属档案 ID
+- **跨模块接口**：协议常量、消息定义、patch 文件顶部，必须标 ID
+- **补丁文件**：`patches/*.patch` 顶部注释写明用途和对应档案 ID（本文档第十节已有此要求）
+- 改代码时若行为变了，**同步更新注释里的档案 ID**
 
 ### 收尾纪律
 

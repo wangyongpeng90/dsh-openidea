@@ -1,0 +1,18 @@
+# [261207-6jwc4v] 自动导出，勿手改。
+# 来源：openidea/ 的本地改动，由 scripts/export-patch.mjs 生成。
+# 应用：node scripts/apply-patches.mjs（或在 openidea/ 下 git apply）
+# 档案：docs/requirements/261207-6jwc4v-openidea-cite-to-dsh.md
+diff --git a/Cargo.toml b/Cargo.toml
+index 0d5741e..d49485d 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -166,3 +166,9 @@ strip = "debuginfo"
+ # that requirement to 2.13. Drop it once a release supporting tauri 2.13 is published.
+ [patch.crates-io]
+ tauri-plugin-mcp-bridge = { path = "vendor/tauri-plugin-mcp-bridge" }
++
++# [261207-6jwc4v] MSVC 14.44 的 `lib.exe` 只认 `/OUT:`，不认 cc-rs 写的 `-out:`，
++# 传错形式会报 "LNK1104 无法打开文件"，导致 aws-lc-sys 之类的 C 依赖在 debug 构建下失败。
++# 上游 cc-rs 到 1.13 仍是 `-out:`；这里临时改用本地 fork，只改了这一处。
++# 上游修好后删掉本段与 vendor/cc-1.9.0-outfix 即可。
++cc = { path = "vendor/cc-1.9.0-outfix" }

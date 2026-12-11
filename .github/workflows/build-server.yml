@@ -84,11 +84,13 @@ jobs:
 
       - name: Apply patches
         # 把主仓库 patches/ 下的改动打到干净的上游代码上。
+        # [261207-6jwc4v] 注意路径：git -C openidea 把工作目录切到 openidea/，
+        # 所以 patch 文件要用 ../patches/ 引用（patches/ 在仓库根目录）。
         run: |
           for p in patches/*.patch; do
             echo "applying $p"
-            git -C openidea apply --check "$p" || { echo "patch $p failed check"; exit 1; }
-            git -C openidea apply "$p"
+            git -C openidea apply --check "../$p" || { echo "patch $p failed check"; exit 1; }
+            git -C openidea apply "../$p"
           done
 
       - name: Copy vendor cc-rs

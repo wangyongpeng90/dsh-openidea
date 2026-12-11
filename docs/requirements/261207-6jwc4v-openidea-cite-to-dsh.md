@@ -383,3 +383,31 @@ curl.exe -sL -o job.log -w "%{http_code}" `
 ```
 
 返回 200 即拿到完整日志；`##[error]` 行标出失败点。
+
+### 结果：CI 已跑通（run 48737746329）
+
+7 个 job 全绿：`Create release` + 6 个 `Server (<os>-<arch>)`。
+产物已上传到 **draft release** `v0.2.0`：
+
+```
+openidea-server-win32-x64.gz    + .sha256
+openidea-server-win32-arm64.gz  + .sha256
+openidea-server-linux-x64.gz    + .sha256
+openidea-server-linux-arm64.gz  + .sha256
+openidea-server-darwin-x64.gz   + .sha256
+openidea-server-darwin-arm64.gz + .sha256
+```
+
+单个 job 端到端约 **13 分钟**（6 平台并行，整轮约 35 分钟）。
+
+### 补充结论
+
+- **`gh release upload` 是可用的**，之前的上传失败是手写 `upload_url` 解析
+  （`{?name,label}` 模板）导致的 4xx，不是 gh 的问题。现在步骤是
+  「gh 优先 → REST API 兜底 → 422 删旧重传」。
+- **本机 git 凭据属于 `wangtunan90`**，对 `wangyongpeng90/dsh-openidea` 只有读权限：
+  能读 Actions、能 push（collaborator），但 **创建 release 返回 404、看不到 draft**。
+  因此**本地无法校验 draft release 的资产**，只能靠 CI 日志确认。
+- 仓库看起来是 **private**（匿名访问 Actions 日志返回 403
+  `Must have admin rights to Repository`）。
+- draft release 目前尚未发布，需要手动在 GitHub 上「Publish release」，或后续用 API `PATCH`。

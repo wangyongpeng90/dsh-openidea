@@ -5,7 +5,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -56,10 +56,9 @@ function platformExeName(): string {
   return process.platform === 'win32' ? 'openidea-server.exe' : 'openidea-server';
 }
 
-/** 在 node_modules 里定位平台包自带的 exe（还没复制到数据目录时用）。 */
-export function findPackagedServerExe(): string | null {
+/** 平台包在 node_modules 里的目录（未安装时为 null）。 */
+export function findPackagedPackageRoot(): string | null {
   const pkg = platformPackageName();
-  const rel = join('bin', platformExeName());
   const roots: string[] = [];
 
   try {
@@ -73,11 +72,57 @@ export function findPackagedServerExe(): string | null {
   roots.push(join(selfDir, '..', '..', pkg));
   roots.push(join(selfDir, '..', '..', 'node_modules', pkg));
 
-  for (const root of roots) {
-    const candidate = join(root, rel);
-    if (existsSync(candidate)) return candidate;
+  return roots.find((root) => existsSync(root)) ?? null;
+}
+
+/** 在 node_modules 里定位平台包自带的 exe（还没复制到数据目录时用）。 */
+export function findPackagedServerExe(): string | null {
+  const root = findPackagedPackageRoot();
+  if (!root) return null;
+  const candidate = join(root, 'bin', platformExeName());
+  return existsSync(candidate) ? candidate : null;
+}
+
+interface InstallMarker {
+  version?: string | null;
+  exeSize?: number;
+  installedAt?: string;
+}
+
+const INSTALL_MARKER = '.installed.json';
+
+function readInstallMarker(): InstallMarker {
+  try {
+    return JSON.parse(readFileSync(join(serverInstallDir(), INSTALL_MARKER), 'utf8')) as InstallMarker;
+  } catch {
+    return {};
   }
-  return null;
+}
+
+/** 数据目录里那份 exe 对应的平台包版本；手工部署（无标记文件）时为 null。 */
+export function installedServerVersion(): string | null {
+  const v = readInstallMarker().version;
+  return typeof v === 'string' && v.length > 0 ? v : null;
+}
+
+/** 平台包 manifest 声明的版本（只有 npm 装下来的包才读得到）。 */
+export function packagedServerVersion(): string | null {
+  const root = findPackagedPackageRoot();
+  if (!root) return null;
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version?: string };
+    return typeof pkg.version === 'string' ? pkg.version : null;
+  } catch {
+    return null;
+  }
+}
+
+function fileSize(path: string): number | null {
+  try {
+    return statSync(path).size;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -85,23 +130,31 @@ export function findPackagedServerExe(): string | null {
  *
  * [261211-npmpkg] 直接运行 node_modules 里的 exe 会写不了 `~/.openidea/`
  * （见 serverInstallDir 的说明），所以必须先落到 `~/.dsh/openidea-bin/`。
+ * 版本或体积变化时覆盖，并在 `.installed.json` 记下版本，避免同版本重复拷 200 MB。
  */
 export function ensureServerInstalled(): string | null {
   const dest = join(serverInstallDir(), platformExeName());
-  if (existsSync(dest)) return dest;
-
   const src = findPackagedServerExe();
-  if (!src) return null;
+  const wantVersion = packagedServerVersion();
+  const marker = readInstallMarker();
+  const destSize = fileSize(dest);
+
+  const upToDate = destSize !== null && marker.exeSize === destSize && (wantVersion === null || marker.version === wantVersion);
+  if (upToDate) return dest;
+  if (!src) return destSize !== null ? dest : null;
 
   try {
     mkdirSync(serverInstallDir(), { recursive: true });
     copyFileSync(src, dest);
     if (process.platform !== 'win32') chmodSync(dest, 0o755);
-    console.log('[openidea-server] Installed from ' + src + ' (' + statSync(dest).size + ' bytes)');
+    const size = statSync(dest).size;
+    const markerPath = join(serverInstallDir(), INSTALL_MARKER);
+    writeFileSync(markerPath, JSON.stringify({ version: wantVersion, exeSize: size, installedAt: new Date().toISOString() }, null, 2));
+    console.log('[openidea-server] Installed ' + (wantVersion ?? 'dev') + ' from ' + src + ' (' + size + ' bytes)');
     return dest;
   } catch (e) {
     console.error('[openidea-server] Failed to install from ' + src + ': ' + (e as Error).message);
-    return null;
+    return destSize !== null ? dest : null;
   }
 }
 

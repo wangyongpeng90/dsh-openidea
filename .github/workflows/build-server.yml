@@ -84,8 +84,12 @@ jobs:
 
       - name: Apply patches
         # 把主仓库 patches/ 下的改动打到干净的上游代码上。
-        # [261207-6jwc4v] 注意路径：git -C openidea 把工作目录切到 openidea/，
-        # 所以 patch 文件要用 ../patches/ 引用（patches/ 在仓库根目录）。
+        # [261207-6jwc4v] 两点必须注意：
+        #   1. 显式 shell: bash —— windows runner 的 run: 默认是 PowerShell，
+        #      而下面用的是 bash 的 for/do/done 语法，不指定会直接语法报错。
+        #   2. 路径用 ../patches/ —— git -C openidea 把工作目录切到 openidea/，
+        #      patches/ 在仓库根目录。
+        shell: bash
         run: |
           for p in patches/*.patch; do
             echo "applying $p"
@@ -114,6 +118,9 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         shell: bash
+        # [261207-6jwc4v] Cargo.toml 在 submodule 里，必须在 openidea/ 下构建，
+        # 否则报 "could not find Cargo.toml in <repo root>"。
+        working-directory: openidea
         run: |
           # musl-tools 只提供 musl-gcc；cc-rs 会找 <arch>-linux-musl-gcc，
           # 上游做法是显式指定 CC 环境变量。
@@ -127,7 +134,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ASSET: openidea-server-${{ matrix.os }}-${{ matrix.arch }}.gz
         shell: bash
+        # 产物在 openidea/target 下，打包也必须在这个目录里做。
+        working-directory: openidea
         run: |
+          set -euo pipefail
           TARGET=${{ matrix.target }}
           # Windows 产物带 .exe，其余不带。
           if [ "${{ matrix.os }}" = win32 ]; then
@@ -135,10 +145,36 @@ jobs:
           else
             SRC="target/$TARGET/release/openidea-server"
           fi
+          test -f "$SRC" || { echo "missing binary $SRC"; exit 1; }
           gzip -9 -c "$SRC" > "$ASSET"
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum "$ASSET" > "$ASSET.sha256"
           else
             shasum -a 256 "$ASSET" > "$ASSET.sha256"
           fi
-          gh release upload "${GITHUB_REF_NAME}" "$ASSET" "$ASSET.sha256" --clobber
+
+          # [261207-6jwc4v] 用 GitHub API 上传，不用 gh CLI —— 之前 gh 在这条流水线上
+          # 认证/行为不可靠，而 API 调用（创建 release）已经验证可用。
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          REL=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+                    -H "Accept: application/vnd.github+json" \
+                    "$API/releases/tags/${GITHUB_REF_NAME}")
+          UPLOAD=$(printf '%s' "$REL" \
+            | grep -o '"upload_url"[[:space:]]*:[[:space:]]*"[^"]*"' \
+            | sed -e 's/.*"\(https[^"]*\)".*/\1/' -e 's/{.*$//')
+          if [ -z "$UPLOAD" ]; then
+            echo "cannot resolve upload_url from release:"
+            printf '%s\n' "$REL"
+            exit 1
+          fi
+
+          for f in "$ASSET" "$ASSET.sha256"; do
+            echo "uploading $f"
+            curl -sf -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Content-Type: application/octet-stream" \
+              -H "Accept: application/vnd.github+json" \
+              --data-binary "@$f" "$UPLOAD?name=$f" >/dev/null || {
+                echo "upload $f failed"; exit 1; }
+          done
+          echo "uploaded $ASSET and $ASSET.sha256"

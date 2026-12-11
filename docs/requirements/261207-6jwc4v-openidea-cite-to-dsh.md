@@ -340,3 +340,46 @@ npm install dsh-openidea
 2. 搭 GitHub Actions 骨架，先只出 Windows x64
 3. 结构改成主包 + optionalDependencies，验证 `npm install` 后开箱可用
 4. 逐步加 macOS / Linux 平台
+
+---
+
+## CI 实施记录（2026-12-11）
+
+已落地 `.github/workflows/build-server.yml`：打 `v*` tag 触发，6 平台矩阵并行，
+固定上游 `v0.1.57`，apply `patches/*.patch`，复制 `vendor/cc-1.9.0-outfix`，
+`cargo build --release --locked -p ide-host --bin openidea-server`，
+gzip + sha256，上传到同名 GitHub Release。
+
+### 已踩的 4 个坑（全部修好）
+
+1. **创建 release 不能用 `gh` CLI** —— `gh release create` 在这条流水线上反复失败（原因未查明，
+   可能与仓库可见性/令牌权限组合有关）。改用 GitHub REST API：
+   `POST /repos/{repo}/releases`，用 `GH_TOKEN: secrets.GITHUB_TOKEN` 做 Bearer。
+   坑中坑：JSON 里的引号在 YAML 块里转义容易写坏，必须写成
+   `-d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"draft\":true}"`。
+
+2. **patch 路径要用 `../patches/`** —— `git -C openidea apply "$p"` 会把工作目录切到
+   `openidea/`，而 `patches/` 在仓库根目录。写成 `git -C openidea apply "../$p"`。
+
+3. **Build / Package 必须 `working-directory: openidea`** —— CI 的默认工作目录是仓库根，
+   但 `Cargo.toml` 与 `target/` 都在 submodule 里。不指定就报
+   `error: could not find Cargo.toml in /home/runner/work/.../dsh-openidea`。
+
+4. **Windows runner 的 `run:` 默认是 PowerShell** —— bash 的 `for p in ...; do ... done`
+   直接语法错误。所有 bash 步骤都要显式 `shell: bash`。
+
+### 排查手段（重要）
+
+GitHub Actions 的 job 日志走 API 需要管理员权限，匿名请求 403
+（`Must have admin rights to Repository`）。可行做法：
+用本机 git 凭据里的 token 直接下载日志：
+
+```powershell
+$token = (("protocol=https`nhost=github.com`n`n" | git credential fill) -split "`n" |
+  Where-Object { $_ -match '^password=' }) -replace '^password=', ''
+curl.exe -sL -o job.log -w "%{http_code}" `
+  -H "Authorization: Bearer $token" `
+  "https://api.github.com/repos/<owner>/<repo>/actions/jobs/<job_id>/logs"
+```
+
+返回 200 即拿到完整日志；`##[error]` 行标出失败点。

@@ -153,28 +153,69 @@ jobs:
             shasum -a 256 "$ASSET" > "$ASSET.sha256"
           fi
 
-          # [261207-6jwc4v] 用 GitHub API 上传，不用 gh CLI —— 之前 gh 在这条流水线上
-          # 认证/行为不可靠，而 API 调用（创建 release）已经验证可用。
-          API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
-          REL=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
-                    -H "Accept: application/vnd.github+json" \
-                    "$API/releases/tags/${GITHUB_REF_NAME}")
-          UPLOAD=$(printf '%s' "$REL" \
-            | grep -o '"upload_url"[[:space:]]*:[[:space:]]*"[^"]*"' \
-            | sed -e 's/.*"\(https[^"]*\)".*/\1/' -e 's/{.*$//')
-          if [ -z "$UPLOAD" ]; then
-            echo "cannot resolve upload_url from release:"
-            printf '%s\n' "$REL"
-            exit 1
+          TAG="${GITHUB_REF_NAME}"
+
+          # [261207-6jwc4v] 首选 gh（自带 --clobber，重复运行安全）。
+          if gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber --repo "$GITHUB_REPOSITORY"; then
+            echo "uploaded via gh: $ASSET, $ASSET.sha256"
+            exit 0
           fi
 
+          # 兜底：直连 REST API。
+          # 用 release id + 固定上传端点，避免解析 upload_url 里的 {?name,label} 模板。
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          REL_JSON=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+                       -H "Accept: application/vnd.github+json" \
+                       "$API/releases/tags/$TAG")
+          REL_ID=$(printf '%s' "$REL_JSON" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+          if [ -z "$REL_ID" ]; then
+            echo "cannot resolve release id; response:"
+            printf '%s\n' "$REL_JSON"
+            exit 1
+          fi
+          echo "release id: $REL_ID"
+
+          upload_one() {
+            local f="$1"
+            local code
+            code=$(curl -sS -o /tmp/upload_resp.json -w '%{http_code}' -X POST \
+                     -H "Authorization: Bearer $GH_TOKEN" \
+                     -H "Content-Type: application/octet-stream" \
+                     --data-binary "@$f" \
+                     "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$REL_ID/assets?name=$f")
+            echo "   HTTP $code"
+            # 422 = 同名 asset 已存在（重复运行），删掉再传一次。
+            if [ "$code" = "422" ]; then
+              echo "   asset exists, deleting and retrying"
+              local aid
+              aid=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+                       -H "Accept: application/vnd.github+json" \
+                       "$API/releases/$REL_ID/assets?per_page=100" \
+                     | tr '}' '\n' | grep "\"name\":\"$f\"" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+              if [ -n "${aid:-}" ]; then
+                curl -sS -o /dev/null -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
+                  "$API/releases/assets/$aid" || true
+                code=$(curl -sS -o /tmp/upload_resp.json -w '%{http_code}' -X POST \
+                         -H "Authorization: Bearer $GH_TOKEN" \
+                         -H "Content-Type: application/octet-stream" \
+                         --data-binary "@$f" \
+                         "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$REL_ID/assets?name=$f")
+                echo "   retry HTTP $code"
+              else
+                echo "   could not find existing asset id"
+              fi
+            fi
+            if [ "$code" != "201" ]; then
+              echo "   upload of $f failed, response:"
+              cat /tmp/upload_resp.json || true
+              echo
+              return 1
+            fi
+            return 0
+          }
+
           for f in "$ASSET" "$ASSET.sha256"; do
-            echo "uploading $f"
-            curl -sf -X POST \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Content-Type: application/octet-stream" \
-              -H "Accept: application/vnd.github+json" \
-              --data-binary "@$f" "$UPLOAD?name=$f" >/dev/null || {
-                echo "upload $f failed"; exit 1; }
+            echo "== uploading $f =="
+            upload_one "$f" || exit 1
           done
           echo "uploaded $ASSET and $ASSET.sha256"

@@ -4,7 +4,7 @@
  * - 在右侧面板的"开始"卡片列表注册 OpenIDEA
  * - 点击卡片 → 右侧面板内 iframe 显示 OpenIDEA
  * - 打开哪个工作区由「当前会话的工作目录」决定，切换会话即切换工作区
- * - 会话行 "O" 按钮保留
+ * - 会话行 "O" 按钮已移除
  *
  * 关键点（workspace 跟随）：
  *   openidea-server（--web）按「window 标签」隔离工作区：同一个标签第二次连接时，
@@ -358,64 +358,6 @@ window.__ModuleLoader__.load({
           console.log('[dsh-openidea] cite polling started');
         } catch (e) {
           console.error('[dsh-openidea] start cite polling failed:', e);
-        }
-
-        // === 4. 会话行 "O" 按钮 ===
-        try {
-          ctx.slots.inject('sidebar.workspaces.session.row.action', () => ctx.slots.register({
-            name: 'sidebar.workspaces.session.row.action',
-            id: 'dsh-openidea-btn',
-            order: 10,
-          }, ({ sessionId, displayTitle }) => {
-            const onClick = (e) => {
-              e.stopPropagation();
-              e.preventDefault();
-
-              // 拿 cwd
-              let cwd = '';
-              try {
-                const sessions = ctx.sessions.list.getSnapshot();
-                const session = sessions && sessions.byId && sessions.byId[sessionId];
-                cwd = (session && session.cwd) || '';
-              } catch (err) {
-                console.error('[dsh-openidea] read cwd failed:', err);
-              }
-
-              // 打开 tab：开在当前屏幕的会话上（侧边栏的布局是按会话存储的，
-              // 未挂载过的会话还没有可写的布局），tab body 会自己取该会话的工作区。
-              const right = ctx.sidebarRight;
-              try {
-                if (right && typeof right.openTab === 'function') {
-                  right.openTab(KIND, {});
-                  return;
-                }
-              } catch (err) {
-                console.warn('[dsh-openidea] openTab failed:', err);
-              }
-
-              // 兜底：外部打开
-              if (cwd) {
-                fetch('/openidea/open', {
-                  method: 'POST',
-                  headers: { 'content-type': 'application/json' },
-                  body: JSON.stringify({ path: cwd }),
-                }).catch(err => console.error('[dsh-openidea] fallback failed:', err));
-              }
-            };
-
-            return h('button', {
-              type: 'button',
-              title: '在 OpenIDEA 中打开：' + (displayTitle || sessionId),
-              style: {
-                fontSize: 11, padding: '1px 6px', marginRight: 4, cursor: 'pointer',
-                background: 'rgba(56,113,225,0.12)', border: '1px solid #3871e1',
-                borderRadius: 4, color: '#3871e1', fontWeight: 'bold',
-              },
-              onClick,
-            }, 'O');
-          }));
-        } catch (e) {
-          console.error('[dsh-openidea] register session row action failed:', e);
         }
 
         console.log('[dsh-openidea] client plugin loaded');

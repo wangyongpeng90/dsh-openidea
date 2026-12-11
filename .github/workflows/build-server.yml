@@ -31,20 +31,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "=== debug: gh version ==="
-          gh --version
-          echo "=== debug: auth status ==="
-          gh auth status || true
-          echo "=== debug: ref name ==="
-          echo "GITHUB_REF_NAME=${GITHUB_REF_NAME}"
-          echo "GITHUB_REPOSITORY=${GITHUB_REPOSITORY}"
-          echo "=== debug: check existing release ==="
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            echo "Release ${GITHUB_REF_NAME} already exists, skipping creation"
+          # [261207-6jwc4v] 用 GitHub API 直接创建，不用 gh CLI。
+          # gh release create 在 CI 里时有认证/权限的坑，API 调用错误信息更明确。
+          echo "=== checking existing release via API ==="
+          EXISTING=$(curl -s -H "Authorization: Bearer $GH_TOKEN"             -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}")
+          if echo "$EXISTING" | grep -q '"tag_name"'; then
+            echo "Release ${GITHUB_REF_NAME} already exists, skipping"
           else
-            echo "=== creating draft release ==="
-            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --draft
-            echo "=== release creation exit code: $? ==="
+            echo "=== creating draft release via API ==="
+            RESP=$(curl -s -w "\n%{http_code}" -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases" \
+              -d "{"tag_name":"${GITHUB_REF_NAME}","name":"${GITHUB_REF_NAME}","draft":true}")
+            HTTP_CODE=$(echo "$RESP" | tail -1)
+            BODY=$(echo "$RESP" | head -n -1)
+            echo "HTTP status: $HTTP_CODE"
+            if [ "$HTTP_CODE" != "201" ]; then
+              echo "Release creation failed. Response:"
+              echo "$BODY"
+              exit 1
+            fi
+            echo "Release created successfully"
           fi
 
   # 6 平台并行构建。

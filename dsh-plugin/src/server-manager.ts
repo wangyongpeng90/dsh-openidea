@@ -56,6 +56,27 @@ function platformExeName(): string {
   return process.platform === 'win32' ? 'openidea-server.exe' : 'openidea-server';
 }
 
+/**
+ * 主包自带的前端资源目录（含 index.html）。
+ *
+ * [261211-npmpkg] npm 分发时前端放在主包 `web/`，启动时用 `--web-dir` 指过去，
+ * 就不用把 30 MB 资源复制进 `~/.dsh/openidea-bin/`。找不到时返回 null，
+ * 让 server 自己走 default_web_dir() 的探测（exe 同目录 dist/ 等）。
+ */
+export function findWebAssetsDir(): string | null {
+  const envDir = process.env.OPENIDEA_WEB_DIR;
+  if (envDir && existsSync(join(envDir, 'index.html'))) return envDir;
+
+  const selfDir = dirname(fileURLToPath(import.meta.url));
+  for (const root of [join(selfDir, '..'), join(selfDir, '..', '..')]) {
+    for (const name of ['web', 'dist-web', 'web-dist']) {
+      const dir = join(root, name);
+      if (existsSync(join(dir, 'index.html'))) return dir;
+    }
+  }
+  return null;
+}
+
 /** 平台包在 node_modules 里的目录（未安装时为 null）。 */
 export function findPackagedPackageRoot(): string | null {
   const pkg = platformPackageName();
@@ -237,7 +258,13 @@ export class ServerManager {
       console.log('[openidea-server] Using exe: ' + exe);
 
       // 3. spawn
-      this.child = spawn(exe, ['--web', '--port', String(port), '--no-auth'], {
+      const args = ['--web', '--port', String(port), '--no-auth'];
+      const webAssets = findWebAssetsDir();
+      if (webAssets) {
+        args.push('--web-dir', webAssets);
+        console.log('[openidea-server] Web assets: ' + webAssets);
+      }
+      this.child = spawn(exe, args, {
         cwd: cwd ?? process.cwd(),
         stdio: ['ignore', 'pipe', 'pipe'],
       });

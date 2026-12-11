@@ -5,9 +5,11 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { get } from 'node:http';
 
 export interface ServerManagerOptions {
@@ -41,6 +43,69 @@ export function serverInstallDir(): string {
 }
 
 /**
+ * 当前平台的 npm 平台包名，形如 `dsh-openidea-server-win32-x64`。
+ *
+ * [261211-npmpkg] 平台包由 CI 构建、随主包 `optionalDependencies` 发布，
+ * npm 按 `os`/`cpu` 只装当前平台那一个，二进制位于包内 `bin/` 下。
+ */
+export function platformPackageName(): string {
+  return 'dsh-openidea-server-' + process.platform + '-' + process.arch;
+}
+
+function platformExeName(): string {
+  return process.platform === 'win32' ? 'openidea-server.exe' : 'openidea-server';
+}
+
+/** 在 node_modules 里定位平台包自带的 exe（还没复制到数据目录时用）。 */
+export function findPackagedServerExe(): string | null {
+  const pkg = platformPackageName();
+  const rel = join('bin', platformExeName());
+  const roots: string[] = [];
+
+  try {
+    roots.push(dirname(createRequire(import.meta.url).resolve(pkg + '/package.json')));
+  } catch {
+    // 平台包未安装（其他平台、devDependency、--ignore-scripts）：继续走相对路径探测。
+  }
+
+  const selfDir = dirname(fileURLToPath(import.meta.url));
+  roots.push(join(selfDir, '..', 'node_modules', pkg));
+  roots.push(join(selfDir, '..', '..', pkg));
+  roots.push(join(selfDir, '..', '..', 'node_modules', pkg));
+
+  for (const root of roots) {
+    const candidate = join(root, rel);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * 把平台包里的 exe 复制到可写数据目录，返回落点。
+ *
+ * [261211-npmpkg] 直接运行 node_modules 里的 exe 会写不了 `~/.openidea/`
+ * （见 serverInstallDir 的说明），所以必须先落到 `~/.dsh/openidea-bin/`。
+ */
+export function ensureServerInstalled(): string | null {
+  const dest = join(serverInstallDir(), platformExeName());
+  if (existsSync(dest)) return dest;
+
+  const src = findPackagedServerExe();
+  if (!src) return null;
+
+  try {
+    mkdirSync(serverInstallDir(), { recursive: true });
+    copyFileSync(src, dest);
+    if (process.platform !== 'win32') chmodSync(dest, 0o755);
+    console.log('[openidea-server] Installed from ' + src + ' (' + statSync(dest).size + ' bytes)');
+    return dest;
+  } catch (e) {
+    console.error('[openidea-server] Failed to install from ' + src + ': ' + (e as Error).message);
+    return null;
+  }
+}
+
+/**
  * 探测 openidea-server 可执行文件
  *
  * 优先顺序：
@@ -50,7 +115,7 @@ export function serverInstallDir(): string {
  * 4. 项目构建产物（开发时用：debug 优先于 release，debug 迭代快）
  */
 export function findServerExe(explicitPath?: string): string | null {
-  const exeName = process.platform === 'win32' ? 'openidea-server.exe' : 'openidea-server';
+  const exeName = platformExeName();
 
   const candidates: string[] = [];
 
@@ -58,6 +123,8 @@ export function findServerExe(explicitPath?: string): string | null {
   if (process.env.DSH_OPENIDEA_SERVER_EXE) candidates.push(process.env.DSH_OPENIDEA_SERVER_EXE);
 
   // 安装落点优先：能跑起来的一定是可写数据目录的那份。
+  // [261211-npmpkg] npm 装来的是平台包里的二进制，首次使用前先复制到数据目录。
+  ensureServerInstalled();
   candidates.push(join(serverInstallDir(), exeName));
 
   // 开发时直接指向构建产物。

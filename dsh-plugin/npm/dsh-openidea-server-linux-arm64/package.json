@@ -1,0 +1,27 @@
+{
+  "name": "dsh-openidea-server-linux-arm64",
+  "version": "0.2.0",
+  "description": "openidea-server binary for linux-arm64 (OpenIDEA integration for DeepSeek Harness)",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bin"
+  ],
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wangyongpeng90/dsh-openidea.git",
+    "directory": "dsh-plugin/npm/dsh-openidea-server-linux-arm64"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

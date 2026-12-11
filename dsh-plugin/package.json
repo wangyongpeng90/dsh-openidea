@@ -18,7 +18,11 @@
     "build": "tsc",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "gen:platform-pkgs": "node scripts/gen-platform-pkgs.mjs",
+    "check:platform-pkgs": "node scripts/gen-platform-pkgs.mjs --check",
+    "gen:platform-pkgs": "node scripts/gen-platform-pkgs.mjs",
+    "check:platform-pkgs": "node scripts/gen-platform-pkgs.mjs --check"
   },
   "keywords": [
     "dsh",
@@ -50,6 +54,22 @@
   },
   "dependencies": {
     "ws": "^8.18.0"
+  },
+  "optionalDependencies": {
+    "dsh-openidea-server-win32-x64": "0.2.0",
+    "dsh-openidea-server-win32-arm64": "0.2.0",
+    "dsh-openidea-server-linux-x64": "0.2.0",
+    "dsh-openidea-server-linux-arm64": "0.2.0",
+    "dsh-openidea-server-darwin-x64": "0.2.0",
+    "dsh-openidea-server-darwin-arm64": "0.2.0"
+  },
+  "optionalDependencies": {
+    "dsh-openidea-server-win32-x64": "0.2.0",
+    "dsh-openidea-server-win32-arm64": "0.2.0",
+    "dsh-openidea-server-linux-x64": "0.2.0",
+    "dsh-openidea-server-linux-arm64": "0.2.0",
+    "dsh-openidea-server-darwin-x64": "0.2.0",
+    "dsh-openidea-server-darwin-arm64": "0.2.0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.1.0",

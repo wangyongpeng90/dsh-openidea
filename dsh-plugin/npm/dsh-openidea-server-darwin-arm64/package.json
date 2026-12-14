@@ -1,6 +1,6 @@
 {
   "name": "dsh-openidea-server-darwin-arm64",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "openidea-server binary for darwin-arm64 (OpenIDEA integration for DeepSeek Harness)",
   "os": [
     "darwin"

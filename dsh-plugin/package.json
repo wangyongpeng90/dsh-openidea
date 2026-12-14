@@ -14,6 +14,7 @@
     "cordis.patch.yml",
     "cordis.yml",
     "README.md",
+    "README.en.md",
     "LICENSE",
     "client.js",
     "icon.png"

@@ -218,6 +218,78 @@ export function findServerExe(explicitPath?: string): string | null {
   return null;
 }
 
+/**
+ * OpenIDEA 的数据目录（`config/` 与 `data/` 的父目录）。
+ *
+ * [261211-npmpkg] server 用 `OPENIDEA_DATA_DIR` 覆盖它；插件从 `<base>/data/plugins` 加载。
+ */
+export function openideaBaseDir(): string {
+  const env = process.env.OPENIDEA_DATA_DIR;
+  return env && env.length > 0 ? env : join(homedir(), '.openidea');
+}
+
+function pluginVersionFromToml(source: string): string | null {
+  const match = source.match(/^version\s*=\s*"([^"]+)"/m);
+  return match ? match[1] : null;
+}
+
+/**
+ * 把随主包发布的 wasm 插件装进 OpenIDEA 的插件目录。
+ *
+ * [261211-npmpkg] 布局与 IDE 自己的安装器一致：`<plugins>/<id>/<version>/` 加 `active` 指针。
+ * 不写 `.package-hash`（那是 blake3，Node 没有内置实现），代价是首次需在 IDE 里点一次信任；
+ * `active` 已指向别的版本时不覆盖，避免把用户自己装的版本降级。
+ */
+export function ensurePluginInstalled(): string | null {
+  const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'openidea-plugin', 'dsh-cite');
+  const manifest = join(src, 'plugin.toml');
+  const wasm = join(src, 'plugin.wasm');
+  if (!existsSync(manifest) || !existsSync(wasm)) return null;
+
+  let version: string | null = null;
+  try {
+    version = pluginVersionFromToml(readFileSync(manifest, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!version) return null;
+
+  const root = join(openideaBaseDir(), 'data', 'plugins', 'dsh-cite');
+  const activePath = join(root, 'active');
+
+  if (existsSync(activePath)) {
+    let active = '';
+    try {
+      active = readFileSync(activePath, 'utf8').trim();
+    } catch {
+      return null;
+    }
+    if (active && active !== version) {
+      console.log('[openidea-plugin] Keeping installed ' + active + ' (package ships ' + version + ')');
+      return join(root, active);
+    }
+  }
+
+  const target = join(root, version);
+  const targetWasm = join(target, 'plugin.wasm');
+  const upToDate = existsSync(targetWasm) && existsSync(join(target, 'plugin.toml'))
+    && statSync(targetWasm).size === statSync(wasm).size;
+
+  try {
+    if (!upToDate) {
+      mkdirSync(target, { recursive: true });
+      copyFileSync(manifest, join(target, 'plugin.toml'));
+      copyFileSync(wasm, targetWasm);
+    }
+    writeFileSync(activePath, version);
+    console.log('[openidea-plugin] Installed ' + version + ' -> ' + target);
+    return target;
+  } catch (e) {
+    console.error('[openidea-plugin] Install failed: ' + (e as Error).message);
+    return null;
+  }
+}
+
 export class ServerManager {
   private child: ChildProcess | null = null;
   private status: ServerStatus = { state: 'stopped' };
@@ -264,6 +336,7 @@ export class ServerManager {
         args.push('--web-dir', webAssets);
         console.log('[openidea-server] Web assets: ' + webAssets);
       }
+      ensurePluginInstalled();
       this.child = spawn(exe, args, {
         cwd: cwd ?? process.cwd(),
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -343,4 +416,3 @@ export class ServerManager {
     this.stop();
   }
 }
-

@@ -73,3 +73,7 @@ _backup_*/
 
 # npm 平台包的二进制由 CI 产物填充，不入库
 dsh-plugin/npm/*/bin/
+
+# npm 主包的前端与 wasm 由 stage-npm-assets.mjs 从构建产物收取
+dsh-plugin/web/
+dsh-plugin/openidea-plugin/

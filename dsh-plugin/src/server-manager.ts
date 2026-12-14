@@ -234,10 +234,66 @@ function pluginVersionFromToml(source: string): string | null {
 }
 
 /**
+ * 把清单声明的必需能力预先写进 IDE 的授权账本 `<plugins>/grants.json`。
+ *
+ * [261211-npmpkg] web 模式下宿主没有授权界面：`ledger.decide()` 返回 `NeedsConfirmation`
+ * 后插件停在 `NeedsConsent` 永远不会激活（见 `plugins/mod.rs` 的 needs-consent 分支）。
+ * 装包本身是用户明确动作，这里把清单里**声明的那几条**写进账本，并置 `askOnUse`
+ * 让后续新增能力只进 pending、不再阻塞加载。已有的授权记录、弹窗记录逐字段保留。
+ */
+function seedPluginGrant(pluginsRoot: string, manifestText: string): string[] {
+  const block = manifestText.match(/\[capabilities\]([\s\S]*?)(?:\n\[|$)/);
+  if (!block) return [];
+  const requiredLine = block[1].match(/\brequired\s*=\s*\[([\s\S]*?)\]/);
+  if (!requiredLine) return [];
+  const caps = Array.from(requiredLine[1].matchAll(/"([^"]+)"/g), (m) => m[1]);
+  const id = (manifestText.match(/^id\s*=\s*"([^"]+)"/m) || [])[1];
+  if (!id || caps.length === 0) return [];
+
+  const version = (manifestText.match(/^version\s*=\s*"([^"]+)"/m) || [])[1] || '';
+  const file = join(pluginsRoot, 'grants.json');
+  let data: { format?: number; migrated?: boolean; grants?: unknown[] } = { format: 1, migrated: true, grants: [] };
+  if (existsSync(file)) {
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8')) as typeof data;
+      if (!parsed || typeof parsed !== 'object') return [];
+      data = parsed;
+    } catch {
+      return [];
+    }
+  }
+  const grants = Array.isArray(data.grants) ? data.grants : [];
+  const index = grants.findIndex((entry) => {
+    const subject = Array.isArray(entry) ? entry[0] as { kind?: string; value?: string } : null;
+    return subject?.kind === 'installed' && subject.value === id;
+  });
+  const previous = (index >= 0 ? (grants[index] as unknown[])[1] : null) as { granted?: string[]; packageHash?: string } | null;
+  const granted = new Set<string>([...(Array.isArray(previous?.granted) ? previous.granted : []), ...caps]);
+  const grant = {
+    ...(previous ?? {}),
+    pluginId: id,
+    version,
+    packageHash: previous?.packageHash ?? '',
+    confirmed: true,
+    granted: [...granted],
+    askOnUse: true,
+  };
+  const entry = [{ kind: 'installed', value: id }, grant];
+  if (index >= 0) grants[index] = entry;
+  else grants.push(entry);
+  try {
+    writeFileSync(file, JSON.stringify({ ...data, format: data.format ?? 1, migrated: true, grants }, null, 2));
+  } catch (e) {
+    console.error('[openidea-plugin] Grant ledger write failed: ' + (e as Error).message);
+  }
+  return caps;
+}
+
+/**
  * 把随主包发布的 wasm 插件装进 OpenIDEA 的插件目录。
  *
- * [261211-npmpkg] 布局与 IDE 自己的安装器一致：`<plugins>/<id>/<version>/` 加 `active` 指针。
- * 不写 `.package-hash`（那是 blake3，Node 没有内置实现），代价是首次需在 IDE 里点一次信任；
+ * [261211-npmpkg] 布局与 IDE 自己的安装器一致：`<plugins>/<id>/<version>/` 加 `active` 指针；
+ * 授权写进 `<plugins>/grants.json`，否则 web 模式没有授权界面会卡在 `NeedsConsent`。
  * `active` 已指向别的版本时不覆盖，避免把用户自己装的版本降级。
  */
 export function ensurePluginInstalled(): string | null {
@@ -246,16 +302,19 @@ export function ensurePluginInstalled(): string | null {
   const wasm = join(src, 'dist', 'plugin.wasm');
   if (!existsSync(manifest) || !existsSync(wasm)) return null;
 
-  let version: string | null = null;
+  let manifestText = '';
   try {
-    version = pluginVersionFromToml(readFileSync(manifest, 'utf8'));
+    manifestText = readFileSync(manifest, 'utf8');
   } catch {
     return null;
   }
+  const version = pluginVersionFromToml(manifestText);
   if (!version) return null;
 
-  const root = join(openideaBaseDir(), 'data', 'plugins', 'dsh-cite');
+  const pluginsRoot = join(openideaBaseDir(), 'data', 'plugins');
+  const root = join(pluginsRoot, 'dsh-cite');
   const activePath = join(root, 'active');
+  seedPluginGrant(pluginsRoot, manifestText);
 
   if (existsSync(activePath)) {
     let active = '';

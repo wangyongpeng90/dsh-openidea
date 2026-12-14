@@ -1,6 +1,6 @@
 {
   "name": "dsh-openidea",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "OpenIDEA integration plugin for DeepSeek Harness — launch OpenIDEA and bridge it with your dsh agent via WebSocket.",
   "type": "module",
   "main": "dist/index.js",
@@ -63,20 +63,20 @@
     "ws": "^8.18.0"
   },
   "optionalDependencies": {
-    "dsh-openidea-server-win32-x64": "0.2.0",
-    "dsh-openidea-server-win32-arm64": "0.2.0",
-    "dsh-openidea-server-linux-x64": "0.2.0",
-    "dsh-openidea-server-linux-arm64": "0.2.0",
-    "dsh-openidea-server-darwin-x64": "0.2.0",
-    "dsh-openidea-server-darwin-arm64": "0.2.0"
+    "dsh-openidea-server-win32-x64": "0.2.1",
+    "dsh-openidea-server-win32-arm64": "0.2.1",
+    "dsh-openidea-server-linux-x64": "0.2.1",
+    "dsh-openidea-server-linux-arm64": "0.2.1",
+    "dsh-openidea-server-darwin-x64": "0.2.1",
+    "dsh-openidea-server-darwin-arm64": "0.2.1"
   },
   "optionalDependencies": {
-    "dsh-openidea-server-win32-x64": "0.2.0",
-    "dsh-openidea-server-win32-arm64": "0.2.0",
-    "dsh-openidea-server-linux-x64": "0.2.0",
-    "dsh-openidea-server-linux-arm64": "0.2.0",
-    "dsh-openidea-server-darwin-x64": "0.2.0",
-    "dsh-openidea-server-darwin-arm64": "0.2.0"
+    "dsh-openidea-server-win32-x64": "0.2.1",
+    "dsh-openidea-server-win32-arm64": "0.2.1",
+    "dsh-openidea-server-linux-x64": "0.2.1",
+    "dsh-openidea-server-linux-arm64": "0.2.1",
+    "dsh-openidea-server-darwin-x64": "0.2.1",
+    "dsh-openidea-server-darwin-arm64": "0.2.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.1.0",

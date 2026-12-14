@@ -90,7 +90,7 @@ for (const p of PLATFORMS) {
 
   if (!existsSync(file)) { problems.push(name + ': manifest 缺失'); continue; }
   const written = JSON.parse(readFileSync(file, 'utf8'));
-  if (written.version !== VERSION) problems.push(name + ': version=' + written.version + ' 与主包 ' + VERSION + ' 不一致');
+  // 平台包版本可以落后于主包：二进制没变时主包直接引用已发布的平台版本。
   if (optional[name] !== written.version) problems.push(name + ': 主包 optionalDependencies=' + String(optional[name]) + '，应为该包自身版本 ' + written.version);
 
   if (checkOnly) { console.log('[check] ' + name + ' v' + written.version + ' os=' + written.os + ' cpu=' + written.cpu); continue; }

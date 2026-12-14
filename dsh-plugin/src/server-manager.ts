@@ -243,7 +243,7 @@ function pluginVersionFromToml(source: string): string | null {
 export function ensurePluginInstalled(): string | null {
   const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'openidea-plugin', 'dsh-cite');
   const manifest = join(src, 'plugin.toml');
-  const wasm = join(src, 'plugin.wasm');
+  const wasm = join(src, 'dist', 'plugin.wasm');
   if (!existsSync(manifest) || !existsSync(wasm)) return null;
 
   let version: string | null = null;
@@ -271,13 +271,13 @@ export function ensurePluginInstalled(): string | null {
   }
 
   const target = join(root, version);
-  const targetWasm = join(target, 'plugin.wasm');
+  const targetWasm = join(target, 'dist', 'plugin.wasm');
   const upToDate = existsSync(targetWasm) && existsSync(join(target, 'plugin.toml'))
     && statSync(targetWasm).size === statSync(wasm).size;
 
   try {
     if (!upToDate) {
-      mkdirSync(target, { recursive: true });
+      mkdirSync(join(target, 'dist'), { recursive: true });
       copyFileSync(manifest, join(target, 'plugin.toml'));
       copyFileSync(wasm, targetWasm);
     }

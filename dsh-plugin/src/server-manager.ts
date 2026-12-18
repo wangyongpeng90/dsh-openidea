@@ -314,6 +314,10 @@ export function ensurePluginInstalled(): string | null {
   const pluginsRoot = join(openideaBaseDir(), 'data', 'plugins');
   const root = join(pluginsRoot, 'dsh-cite');
   const activePath = join(root, 'active');
+  // [261218] 新机器上 plugins 目录可能还不存在：先建目录再写授权账本，否则 seedPluginGrant 会 ENOENT。
+  try {
+    mkdirSync(pluginsRoot, { recursive: true });
+  } catch { /* 下面按失败处理 */ }
   seedPluginGrant(pluginsRoot, manifestText);
 
   if (existsSync(activePath)) {
@@ -373,6 +377,8 @@ export class ServerManager {
       // 1. 先看端口是否已被外部占用
       if (await this.ping(port)) {
         console.log('[openidea-server] Server already running on port ' + port);
+        // [261218] 复用已在跑的服务时也要补一次插件与授权（否则首次安装永远拿不到授权）。
+        ensurePluginInstalled();
         this.status = { state: 'external', port, startedAt: Date.now() };
         return;
       }

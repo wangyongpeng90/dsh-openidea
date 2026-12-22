@@ -68,11 +68,11 @@ Join our community groups for help, feedback, and sharing experiences.
 
 **QQ group**
 
-![QQ group](../docs/assets/qq-group.jpg)
+![QQ group](docs/assets/qq-group.jpg)
 
 **WeChat group**
 
-![WeChat group](../docs/assets/wechat-group.jpg)
+![WeChat group](docs/assets/wechat-group.jpg)
 
 ---
 

@@ -22,6 +22,7 @@ const SOURCES = [
   { from: join(REPO_ROOT, 'openidea', 'dist'), to: join(PKG_ROOT, 'web'), label: 'web' },
   { from: join(PLUGIN_SRC, 'plugin.toml'), to: join(PLUGIN_OUT, 'plugin.toml'), label: 'plugin.toml' },
   { from: join(PLUGIN_SRC, 'dist'), to: join(PLUGIN_OUT, 'dist'), label: 'plugin.wasm' },
+  { from: join(REPO_ROOT, 'docs', 'assets'), to: join(PKG_ROOT, 'docs', 'assets'), label: 'docs/assets' },
 ];
 
 const SKIP = /\.map$|\.DS_Store$|\.d\.ts$/;

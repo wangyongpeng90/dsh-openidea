@@ -77,5 +77,6 @@ dsh-plugin/npm/*/bin/
 # npm 主包的前端与 wasm 由 stage-npm-assets.mjs 从构建产物收取
 dsh-plugin/web/
 dsh-plugin/openidea-plugin/
+dsh-plugin/docs/
 # 沙箱内 npm 的本地缓存
 .npm-cache/

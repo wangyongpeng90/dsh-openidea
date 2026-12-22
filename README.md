@@ -68,11 +68,11 @@ OpenIDEA 项目地址：<https://github.com/l0ng-ai/openidea>
 
 **QQ 群**
 
-![QQ 群](../docs/assets/qq-group.jpg)
+![QQ 群](docs/assets/qq-group.jpg)
 
 **微信群**
 
-![微信群](../docs/assets/wechat-group.jpg)
+![微信群](docs/assets/wechat-group.jpg)
 
 ---
 

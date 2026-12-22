@@ -1,6 +1,6 @@
 {
   "name": "dsh-openidea",
-  "version": "0.2.5",
+  "version": "0.2.7",
   "description": "OpenIDEA integration plugin for DeepSeek Harness — launch OpenIDEA and bridge it with your dsh agent via WebSocket.",
   "type": "module",
   "main": "dist/index.js",
@@ -15,6 +15,7 @@
     "cordis.yml",
     "README.md",
     "README.en.md",
+    "docs",
     "LICENSE",
     "client.js",
     "icon.png"
